@@ -2,6 +2,22 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v0.3.4（2026-12-02）
+
+### Changed
+
+- per-ABI ZIP 的 BUILD-INFO 改为与 SDK/HAR 相同的“路径 size sha256”清单，移除第二套解析格式。
+- `videoTranscodeStatus()` 的最终 JSON 增加 decoded/trimmed/filtered/encoded/muxed 五个计数器。
+- `videoTranscode()` 启动返回增加 `warnings: []`；WebVTT source 跳过、字幕文件缺失、字体目录无字体时返回告警。
+- 临时字幕文件统一为 `.ffohos_sub_*.tmp`，创建时 0600，转码前清扫；临时目录不可写时回退到 sandbox cache。
+- release_notes 改为 v0.3.4 字幕源时间轴 + frame_stats 说明；修复 README 尾反引号/双句号并补 timebase 字段。
+- versionCode 3030400。
+
+### Fixed
+
+- 在 source 时间轴模式下，经过 trim 和 speed 换算后，PTS 小于 0 的字幕条目将被直接丢弃，以防止 libass 渲染异常。
+
+- 负时间字幕条目行为明确：source 模式下换算后 PTS < 0 的条目直接丢弃。
 ## v0.3.3（2026-12-02）
 
 ### Added

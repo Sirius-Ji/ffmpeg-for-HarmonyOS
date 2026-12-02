@@ -68,35 +68,20 @@ def sha256(path):
     return h.hexdigest()
 
 
-def build_info(abi, lib_files):
+def sha256_bytes(data):
+    h = hashlib.sha256()
+    h.update(data)
+    return h.hexdigest()
+
+
+def build_info(abi, files):
     lines = [
-        f"package : ffmpeg-{VERSION}-{abi}",
-        "library : FFmpeg n9.0 (commit d32b387), LGPL-2.1-or-later",
-        f"abi     : {abi}",
-        "target  : aarch64-linux-ohos / x86_64-linux-ohos (musl)",
+        f"ffmpeg-{VERSION}-{abi} 0.3.4",
+        "release_notes: v0.3.4 · 字幕源时间轴换算 + frame_stats 四层帧数监控",
         "",
-        "components:",
     ]
-    for key, val in COMPONENTS.items():
-        lines.append(f"  {key:9s}: {val}")
-    lines += [
-        "",
-        f"release_tag : {TAG}",
-        f"release_notes: v0.3.3 · 字幕/libass + VideoPlan/PiP + 变速时间轴 + 合规重链接材料。",
-        "",
-        "files:",
-    ]
-    for name, path in sorted(lib_files.items()):
-        lines.append(f"  lib/{name}  sha256={sha256(path)}  size={os.path.getsize(path)}")
-    lines += [
-        "",
-        "notes:",
-        "  * 链接时请使用带大版本号的文件名（SONAME 一致），不要改名成 libxxx.so",
-        "  * 运行时把同名 .so 放到 HAP 的 libs/<abi>/ 目录",
-        "  * 页对齐 16KB（PT_LOAD align = 0x4000）",
-        "  * CMake：list(APPEND CMAKE_PREFIX_PATH <解压目录>) 后 find_package(ffmpeg_ohos REQUIRED)",
-        "  * 许可证全文见 LICENSES/FFmpeg-LGPL-2.1.txt，声明见 NOTICE.md",
-    ]
+    for name, data in sorted(files):
+        lines.append(f"{name} {len(data)} {sha256_bytes(data)}")
     return "\n".join(lines) + "\n"
 
 
@@ -133,26 +118,31 @@ def main():
             for dirpath, _dirs, files in os.walk(os.path.join(src, "include")):
                 for fn in files:
                     p = os.path.join(dirpath, fn)
-                    z.write(p, os.path.relpath(p, src))
+                    z.write(p, os.path.relpath(p, src).replace(os.sep, "/"))
             for fn, p in lib_files.items():
-                z.write(p, os.path.join("lib", fn))
+                z.write(p, "lib/" + fn)
             z.write(os.path.join(ROOT, "NOTICE.md"), "NOTICE.md")
             for lp in sorted(os.listdir(os.path.join(ROOT, "LICENSES"))):
                 srcp = os.path.join(ROOT, "LICENSES", lp)
                 if os.path.isfile(srcp):
-                    z.write(srcp, os.path.join("LICENSES", lp))
+                    z.write(srcp, "LICENSES/" + lp)
             for dirpath, _dirs, files in os.walk(os.path.join(ROOT, "RELINK")):
                 for fn in files:
                     srcp = os.path.join(dirpath, fn)
-                    z.write(srcp, os.path.relpath(srcp, ROOT))
+                    z.write(srcp, os.path.relpath(srcp, ROOT).replace(os.sep, "/"))
             z.write(os.path.join(ROOT, "build", "ffmpeg-ohos-config.cmake"),
                     "lib/cmake/ffmpeg_ohos/ffmpeg-ohos-config.cmake")
             z.write(os.path.join(ROOT, "build", "ffmpeg_ohos-config.cmake"),
                     "lib/cmake/ffmpeg_ohos/ffmpeg_ohos-config.cmake")
-            z.writestr("BUILD-INFO.txt", build_info(abi, lib_files))
+        with zipfile.ZipFile(out, "r") as zr:
+            entries = [(n, zr.read(n)) for n in zr.namelist()
+                       if n != "BUILD-INFO.txt" and not n.endswith("/")]
+        info = build_info(abi, entries)
+        with zipfile.ZipFile(out, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as za:
+            za.writestr("BUILD-INFO.txt", info)
 
         made.append((out, os.path.getsize(out)))
-        infos[abi] = lib_files
+        infos[abi] = (lib_files, info)
         print(f"{name}: {os.path.getsize(out)/1048576:.2f} MB, {len(lib_files)} libs")
 
     if not made:
@@ -160,10 +150,10 @@ def main():
         return 1
 
     # BUILD-INFO 单独抽出来当 Release 独立附件
-    for abi, lib_files in infos.items():
+    for abi, (_lib_files, info) in infos.items():
         p = os.path.join(OUTDIR, f"BUILD-INFO-{abi}.txt")
         with open(p, "w", encoding="utf-8", newline="\n") as f:
-            f.write(build_info(abi, lib_files))
+            f.write(info)
         made.append((p, os.path.getsize(p)))
         print(f"BUILD-INFO-{abi}.txt: {os.path.getsize(p)} B")
 

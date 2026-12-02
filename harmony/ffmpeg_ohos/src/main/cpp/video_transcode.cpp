@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <dirent.h>
+#include <fcntl.h>
 #include <mutex>
 #include <sstream>
 #include <sys/stat.h>
@@ -334,8 +336,8 @@ public:
             dir = slash == std::string::npos ? "." : source.substr(0, slash);
         }
         static std::atomic<unsigned long> seq{0};
-        char name[96];
-        snprintf(name, sizeof(name), ".ffmpeg_ohos_subs_%ld_%lu.%s",
+        char name[128];
+        snprintf(name, sizeof(name), ".ffohos_sub_%ld_%lu.%s.tmp",
                  (long)getpid(), (unsigned long)seq.fetch_add(1), ext.c_str());
         path_ = dir + "/" + name;
         if (path_.size() > 900) {
@@ -343,6 +345,13 @@ public:
             path_.clear();
             return false;
         }
+        int fd = open(path_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd < 0) {
+            if (error) *error = "create temp failed";
+            path_.clear();
+            return false;
+        }
+        close(fd);
         return true;
     }
     const std::string &Path() const { return path_; }
@@ -350,6 +359,41 @@ public:
 private:
     std::string path_;
 };
+
+static std::string ResolveSubtitleTempDir(const std::string &requested,
+                                          const std::string &source) {
+    auto writable = [](const std::string &d) {
+        return !d.empty() && access(d.c_str(), W_OK) == 0;
+    };
+    if (writable(requested)) return requested;
+    size_t slash = source.find_last_of("/\\");
+    std::string parent = slash == std::string::npos ? "." : source.substr(0, slash);
+    size_t files = parent.rfind("/files");
+    if (files != std::string::npos) {
+        std::string cache = parent.substr(0, files) + "/cache";
+        if (writable(cache)) return cache;
+    }
+    if (writable(parent)) return parent;
+    return requested;
+}
+
+static void CleanupTempSubtitles(const std::string &dir) {
+    if (dir.empty()) return;
+    DIR *d = opendir(dir.c_str());
+    if (!d) return;
+    struct dirent *ent = nullptr;
+    while ((ent = readdir(d)) != nullptr) {
+        std::string name = ent->d_name;
+        if (name.rfind(".ffohos_sub_", 0) == 0 &&
+            name.size() >= 4 && name.substr(name.size() - 4) == ".tmp") {
+            std::string p = dir + "/" + name;
+            if (unlink(p.c_str()) == 0) {
+                OH_LOG_INFO(LOG_APP, "[subs] removed stale temp=%{public}s", p.c_str());
+            }
+        }
+    }
+    closedir(d);
+}
 
 static bool RewriteSrt(const std::string &path, const std::string &outPath,
                        double trimStart, double trimEnd, double speed,
@@ -491,12 +535,72 @@ static bool RewriteSubtitleToOutputTime(const std::string &source,
         if (error) *error = "source timebase supports SRT/ASS only";
         return false;
     }
-    if (!temp->Init(source, tempDir, e, error)) return false;
+    std::string resolvedDir = ResolveSubtitleTempDir(tempDir, source);
+    CleanupTempSubtitles(resolvedDir);
+    if (!temp->Init(source, resolvedDir, e, error)) return false;
     *format = e;
     *dropped = 0;
-    return e == "srt"
+    bool ok = e == "srt"
         ? RewriteSrt(source, temp->Path(), trimStart, trimEnd, speed, dropped, error)
         : RewriteAss(source, temp->Path(), trimStart, trimEnd, speed, dropped, error);
+    if (!ok) return false;
+    if (chmod(temp->Path().c_str(), S_IRUSR | S_IWUSR) != 0) {
+        if (error) *error = "chmod 0600 failed";
+        return false;
+    }
+    return true;
+}
+
+static std::string JsonStringArray(const std::vector<std::string> &items) {
+    std::string out = "[";
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i) out += ",";
+        out += "\"";
+        for (char c : items[i]) {
+            if (c == '"' || c == '\\') out += '\\';
+            out += c;
+        }
+        out += "\"";
+    }
+    return out + "]";
+}
+
+static std::string BuildWarningsJson(const std::string &optionsJson) {
+    VideoPlan p = ParseVideoPlan(optionsJson);
+    std::vector<std::string> warnings;
+    if (p.subtitlePath.empty()) return "[]";
+    std::string lower = p.subtitlePath;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    const bool vtt = lower.size() >= 4 && lower.substr(lower.size() - 4) == ".vtt";
+    if (vtt && p.subtitleTimebase == SubtitleTimebase::Source) {
+        warnings.push_back("WebVTT in source timebase is unsupported; subtitles skipped; use output");
+    }
+    if (access(p.subtitlePath.c_str(), R_OK) != 0) {
+        warnings.push_back("subtitle file missing; subtitles skipped");
+    }
+    bool hasFont = false;
+    if (!p.fontsDir.empty()) {
+        DIR *d = opendir(p.fontsDir.c_str());
+        if (d) {
+            struct dirent *ent = nullptr;
+            while ((ent = readdir(d)) != nullptr) {
+                std::string n = ent->d_name;
+                std::string nl = n;
+                std::transform(nl.begin(), nl.end(), nl.begin(),
+                               [](unsigned char c) { return (char)std::tolower(c); });
+                if (nl.size() >= 4 &&
+                    (nl.substr(nl.size() - 4) == ".ttf" || nl.substr(nl.size() - 4) == ".otf" ||
+                     nl.substr(nl.size() - 4) == ".ttc")) {
+                    hasFont = true;
+                    break;
+                }
+            }
+            closedir(d);
+        }
+    }
+    if (!hasFont) warnings.push_back("font directory has no TTF/OTF/TTC; font fallback may occur");
+    return JsonStringArray(warnings);
 }
 
 class AudioFilterGraph {
@@ -1078,6 +1182,10 @@ static int MuxTsThenMp4(std::vector<OutPkt> &packets, AVCodecContext *venc,
     return written > 0 ? 0 : -7;
 }
 }  // namespace
+
+std::string VideoTranscodeWarningsJson(const std::string &optionsJson) {
+    return BuildWarningsJson(optionsJson);
+}
 
 std::string VideoTranscodeStatusJson() {
     std::lock_guard<std::mutex> lock(gStatusMutex);

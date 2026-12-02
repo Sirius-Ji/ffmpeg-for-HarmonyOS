@@ -154,12 +154,13 @@ def check_zip(abi, failures):
         elif tag not in notes[0]:
             failures.append(f"[{abi}] release_notes 未包含当前版本 Tag {tag}: {notes[0][:60]}…")
 
-        # 严格比对：包内每个 .so 的 sha256 必须与 BUILD-INFO.txt 记录一致
+        # 统一格式：逐文件“路径 size sha256”；只抽取 .so 做严格比对。
         recorded = {}
         for line in info.splitlines():
-            m = re.match(r"\s+lib/(\S+)\s+sha256=([0-9a-f]{64})\s+size=(\d+)", line)
-            if m:
-                recorded["lib/" + m.group(1)] = m.group(2)
+            parts = line.split()
+            if (len(parts) == 3 and parts[0].startswith("lib/") and
+                    re.match(r"^lib/lib\w+\.so\.\d+$", parts[0])):
+                recorded[parts[0]] = parts[2]
         so_names = [n for n in names if re.match(r"^lib/lib\w+\.so\.\d+$", n)]
         if len(so_names) != len(MUST_SHIP):
             failures.append(f"[{abi}] 包内 .so 数量不对: {len(so_names)}，应发布 {len(MUST_SHIP)} 个")

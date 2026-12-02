@@ -393,7 +393,8 @@ napi_value VideoTranscodeToMp4Fn(napi_env env, napi_callback_info info) {
         std::string json;
         VideoTranscode(src, dst, format, resolution, (float)volume, imagePath, optionsJson, &json);
     }).detach();
-    return MakeResult(env, true, "{\"state\":\"started\"}");
+    const std::string warnings = VideoTranscodeWarningsJson(optionsJson);
+    return MakeResult(env, true, "{\"state\":\"started\",\"warnings\":" + warnings + "}");
 }
 
 napi_value ImageProbeFn(napi_env env, napi_callback_info info) {

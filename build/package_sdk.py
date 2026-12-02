@@ -4,7 +4,7 @@ import io
 import tarfile
 import zipfile
 
-VERSION = '0.3.3'
+VERSION = '0.3.4'
 ROOT = Path('.')
 OUT = ROOT / 'dist/release'
 OUT.mkdir(parents=True, exist_ok=True)

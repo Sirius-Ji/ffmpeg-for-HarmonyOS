@@ -10,5 +10,6 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                    float volume, const std::string &imagePath, const std::string &optionsJson,
                    std::string *result);
 std::string VideoTranscodeStatusJson();
+std::string VideoTranscodeWarningsJson(const std::string &optionsJson);
 
 #endif

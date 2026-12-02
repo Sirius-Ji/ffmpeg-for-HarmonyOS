@@ -1,11 +1,11 @@
 # ffmpeg-for-HarmonyOS
 
-> v0.3.3 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
+> v0.3.4 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
 
-> **v0.3.3 · M5.2 单一源构建**
+> **v0.3.4 · M5.2 单一源构建**
 >
-> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.3.3.har`）和 C++ ZIP SDK
-> （`ffmpeg-ohos-sdk-v0.3.3.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
+> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.3.4.har`）和 C++ ZIP SDK
+> （`ffmpeg-ohos-sdk-v0.3.4.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
 > 全量强清重链，HAR 与 ZIP 均来自同一份 `prebuilt/<abi>` 字节。
 > 视频硬解、零拷贝渲染、文字/图片水印、音视频多格式转码均已真机验证。
 > **API 仍可能变更**，欢迎试用、集成、提 Issue 和 PR。
@@ -47,9 +47,18 @@ FFmpegOhos.videoTranscode(
 `optionsJson` 字段（camelCase，C++ 同时兼容 `fontsdir` 旧写法）：
 `trimStart/trimEnd/cropW/cropH/cropX/cropY/brightness/contrast/saturation/temperature/speed/atempo/textX/textY/imageX/imageY/rotate/pipPath/pipEnableStart/pipEnableEnd/pipX/pipY/subtitlePath/fontsDir/subtitleStyle`
 
-`subtitleTimebase` 可选 `"source"`（默认，字幕按原片时间）或 `"output"`（按输出时间）；source 模式支持 SRT/ASS，WebVTT 在 source 下会跳过字幕并打 WARN。`subtitleTempDir` 建议传 App 的 `cacheDir`，用于保存自动换算后的临时字幕。。
+`subtitleTimebase` 可选 `"source"`（默认，字幕按原片时间）或 `"output"`（按输出时间）；source 模式支持 SRT/ASS，WebVTT 在 source 下会跳过字幕并打 WARN。`subtitleTempDir` 建议传 App 的 `cacheDir`，用于保存自动换算后的临时字幕。
 
-HAR 与 per-ABI ZIP 使用同一份 `prebuilt/<abi>` 字节；没有单独 strip。`
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `subtitlePath` | string | 空 | 字幕文件路径 |
+| `fontsDir` | string | 空 | 字体目录，兼容 `fontsdir` |
+| `subtitleStyle` | string | 空 | `force_style` 内容 |
+| `subtitleTimebase` | string | `source` | `source` 按原片时间，`output` 按输出时间 |
+| `subtitleTempDir` | string | 空 | 临时字幕目录，建议 `cacheDir` |
+在 source 时间轴模式下，经过 trim 和 speed 换算后，PTS 小于 0 的字幕条目将被直接丢弃，以防止 libass 渲染异常。
+
+HAR 与 per-ABI ZIP 使用同一份 `prebuilt/<abi>` 字节；没有单独 strip。
 
 HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `externalNativeOptions`。
 
@@ -60,7 +69,7 @@ HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `exter
 > 任一 SONAME 变更视为**破坏性更新**，需升级 major 版本；升级 FFmpeg
 > n10 或 zlib 主版本时必须重新核对整条 NEEDED 链。
 
-## 🚀 v0.3.3 更新亮点
+## 🚀 v0.3.4 更新亮点
 
 - libass 字幕：SRT / ASS / WebVTT，`subtitlePath/fontsDir` + `fontsdir` + `force_style`。
 - VideoPlan 视频链：trim/crop/color、任意坐标水印、图片旋转、2–6s PiP。
