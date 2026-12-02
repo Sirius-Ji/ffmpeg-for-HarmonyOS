@@ -337,6 +337,110 @@ def check_source_files(failures):
         failures.append(f"README 未包含最新版本号 {tag}")
 
 
+def current_version_code():
+    p = os.path.join(ROOT, "harmony", "AppScope", "app.json5")
+    if not os.path.exists(p):
+        return None
+    m = re.search(r'"versionCode"\s*:\s*(\d+)', read_text(p))
+    return int(m.group(1)) if m else None
+
+
+def check_version_code(failures):
+    cur = current_version_code()
+    if cur is None:
+        failures.append("无法读取 harmony/AppScope/app.json5 的 versionCode")
+        return
+    try:
+        tags = subprocess.check_output(
+            ["git", "tag", "--list", "v*"], cwd=ROOT, text=True,
+            stderr=subprocess.DEVNULL).split()
+    except Exception as exc:  # noqa: BLE001
+        failures.append(f"读取 git tag 失败: {exc}")
+        return
+    current_tag = latest_tag()
+    history = []
+    for tag in tags:
+        # 当前发版 tag 的 versionCode 就是 cur，不应参与“必须更大”比较。
+        if tag == current_tag:
+            continue
+        try:
+            text = subprocess.check_output(
+                ["git", "show", f"{tag}:harmony/AppScope/app.json5"],
+                cwd=ROOT, text=True, stderr=subprocess.DEVNULL)
+        except Exception:
+            continue
+        m = re.search(r'"versionCode"\s*:\s*(\d+)', text)
+        if m:
+            history.append((tag, int(m.group(1))))
+    if history:
+        tag, old = max(history, key=lambda x: x[1])
+        if cur <= old:
+            failures.append(
+                f"versionCode {cur} 不大于历史最大值 {old} ({tag})；"
+                "禁止发版倒退")
+        else:
+            print(f"   versionCode: {cur} > {old} ({tag}) OK")
+    else:
+        print("   versionCode: 无历史 tag 可比较")
+
+
+def probe_frame_count(path):
+    exe = os.environ.get("FFPROBE") or shutil.which("ffprobe")
+    if not exe:
+        local = r"D:\ffmpeg\ffmpeg-2026-10-22-git-bf0e831606-full_build\bin\ffprobe.exe"
+        if os.path.exists(local):
+            exe = local
+    if not exe:
+        raise RuntimeError("找不到 ffprobe；设置 FFPROBE 环境变量")
+    cmd = [exe, "-v", "error", "-select_streams", "v:0", "-count_frames",
+           "-show_entries", "stream=nb_read_frames", "-of", "default=nw=1:nk=1", path]
+    out = subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
+    return int(out)
+
+
+def _frame_matches(frames, expected):
+    return frames == expected
+
+
+def check_frame_gate(failures):
+    sample = os.path.join(ROOT, "harmony", "entry", "src", "main",
+                          "resources", "rawfile", "bbb_rabbit_30s.mp4")
+    if not os.path.exists(sample):
+        failures.append("帧数门禁样本缺失: bbb_rabbit_30s.mp4")
+        return
+    try:
+        frames = probe_frame_count(sample)
+    except Exception as exc:  # noqa: BLE001
+        failures.append(f"ffprobe 帧数门禁失败: {exc}")
+        return
+    if not _frame_matches(frames, 721):
+        failures.append(f"基准样本帧数 {frames} != 721")
+    # 防假门禁：错误期望为 719 时，检查必须识别失败。
+    if _frame_matches(frames, 719):
+        failures.append("防假门禁失败：719 断言意外通过")
+    else:
+        print(f"   frame gate: {frames} frames, expected=721 OK; expected=719 rejected")
+    live = os.environ.get("FRAME_GATE_MP4")
+    if live:
+        stats = os.environ.get("FRAME_GATE_STATS")
+        if not stats or not os.path.exists(stats):
+            failures.append("FRAME_GATE_MP4 已设置但 FRAME_GATE_STATS 缺失")
+            return
+        import json
+        try:
+            expected = int(json.loads(read_text(stats)).get("encoded_frames"))
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"读取 FRAME_GATE_STATS 失败: {exc}")
+            return
+        try:
+            live_frames = probe_frame_count(live)
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"成品 MP4 frame gate 失败: {exc}")
+            return
+        if live_frames != expected:
+            failures.append(f"成品 MP4 帧数 {live_frames} != encoded_frames {expected}")
+
+
 def main():
     source_only = "--source-only" in sys.argv
     no_zip = "--no-zip" in sys.argv
@@ -346,6 +450,7 @@ def main():
         check_source_files(failures)
         check_source_consistency(failures)
         check_readme(failures, [], {})
+        check_version_code(failures)
         print("== 源码一致性检查（--source-only）==")
         print(f"   版本 Tag   : {latest_tag() or '(未知)'}")
         print("   组件白名单 : 与 build-ffmpeg.sh / make-release.py 对拍")
@@ -373,6 +478,8 @@ def main():
     if not no_zip:
         check_readme(failures, packages, libs_by_abi)
         check_cmake_consumer(ABIS[0], failures)
+        check_version_code(failures)
+        check_frame_gate(failures)
 
     print("== 检查项 ==")
     print(f"   ABI        : {', '.join(ABIS)}")

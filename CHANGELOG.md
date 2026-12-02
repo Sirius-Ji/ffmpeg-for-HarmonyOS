@@ -2,6 +2,26 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v0.3.3（2026-12-02）
+
+### Added
+
+- `subtitleTimebase`: `source`（默认）/ `output`。source 模式在 C++ 侧把 SRT/ASS 源时间换算成输出时间，写入 cacheDir 临时文件后交给原 `subtitles` 滤镜。
+- source 模式支持负时间裁剪、trimEnd 裁剪、speed 0.25–4 换算；WebVTT 在 source 下明确跳过并打 WARN。
+- 四层帧数统计：`decoded_frames / trimmed_frames / filtered_frames / encoded_frames / muxed_frames`，任一关系不成立打 WARN。
+- `check-release.py` 增加 versionCode 单调性门禁和 `ffprobe -count_frames` 基准/防假门禁。
+
+### Changed
+
+- 旧字幕测试用例显式使用 `"subtitleTimebase":"output"`；新增源时间轴 SRT/ASS 用例。
+- versionCode 统一公式：`3_000_000 + MAJOR*1_000_000 + MINOR*10_000 + PATCH*100 + BUILD`；v0.3.3 为 `3030300`。
+- 临时字幕文件使用 `subtitleTempDir`（App cacheDir），RAII 清理。
+
+### Fixed
+
+- 字幕在 trim+speed 下的源时间/输出时间错位。
+- 旧 `vpackets` 被误当 mux 层帧数的口径问题。
+
 ## v0.3.2（2026-11-17）
 
 ### Changed

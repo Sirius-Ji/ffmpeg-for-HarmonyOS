@@ -3,12 +3,16 @@
 #include <algorithm>
 #include <atomic>
 #include <climits>
+#include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 #include <hilog/log.h>
@@ -119,6 +123,8 @@ static AVFrame *LoadImageToFrame(const std::string &path, std::string *err) {
     else *err = "decode failed";
     return rgba;
 }
+enum class SubtitleTimebase { Source, Output };
+
 struct VideoPlan {
     bool trim = false;
     double trimStart = 0.0;
@@ -150,6 +156,8 @@ struct VideoPlan {
     std::string subtitlePath;
     std::string fontsDir;
     std::string subtitleStyle;
+    SubtitleTimebase subtitleTimebase = SubtitleTimebase::Source;
+    std::string subtitleTempDir;
 };
 
 static bool HasJsonKey(const std::string &j, const char *key) {
@@ -213,7 +221,282 @@ static VideoPlan ParseVideoPlan(const std::string &j) {
     p.subtitlePath = JsonStr(j, "subtitlePath", "");
     p.fontsDir = JsonStr(j, "fontsDir", JsonStr(j, "fontsdir", ""));
     p.subtitleStyle = JsonStr(j, "subtitleStyle", "");
+    p.subtitleTempDir = JsonStr(j, "subtitleTempDir", "");
+    const std::string tb = JsonStr(j, "subtitleTimebase", "source");
+    if (tb == "output") {
+        p.subtitleTimebase = SubtitleTimebase::Output;
+    } else if (tb == "source") {
+        p.subtitleTimebase = SubtitleTimebase::Source;
+    } else {
+        p.subtitleTimebase = SubtitleTimebase::Source;
+        OH_LOG_WARN(LOG_APP, "[subs] invalid subtitleTimebase=%{public}s; use source", tb.c_str());
+    }
     return p;
+}
+
+static std::string TrimCopy(const std::string &s) {
+    size_t b = 0, e = s.size();
+    while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r' || s[b] == '\n')) b++;
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r' || s[e - 1] == '\n')) e--;
+    return s.substr(b, e - b);
+}
+
+static bool ParseSrtMs(const std::string &s, int64_t *ms) {
+    int h = 0, m = 0, sec = 0, millis = 0;
+    char tail = 0;
+    if (sscanf(s.c_str(), "%d:%d:%d,%d%c", &h, &m, &sec, &millis, &tail) < 4) return false;
+    if (h < 0 || m < 0 || m > 59 || sec < 0 || sec > 59 || millis < 0 || millis > 999) return false;
+    *ms = ((int64_t)h * 3600 + m * 60 + sec) * 1000 + millis;
+    return true;
+}
+
+static bool ParseAssMs(const std::string &s, int64_t *ms) {
+    int h = 0, m = 0, sec = 0, cs = 0;
+    char tail = 0;
+    if (sscanf(s.c_str(), "%d:%d:%d.%d%c", &h, &m, &sec, &cs, &tail) < 4) return false;
+    if (h < 0 || m < 0 || m > 59 || sec < 0 || sec > 59 || cs < 0 || cs > 99) return false;
+    *ms = ((int64_t)h * 3600 + m * 60 + sec) * 1000 + cs * 10;
+    return true;
+}
+
+static std::string FormatSrtMs(int64_t ms) {
+    if (ms < 0) ms = 0;
+    int64_t h = ms / 3600000; ms %= 3600000;
+    int64_t m = ms / 60000; ms %= 60000;
+    int64_t s = ms / 1000; ms %= 1000;
+    char b[48];
+    snprintf(b, sizeof(b), "%02lld:%02lld:%02lld,%03lld",
+             (long long)h, (long long)m, (long long)s, (long long)ms);
+    return b;
+}
+
+static std::string FormatAssMs(int64_t ms) {
+    if (ms < 0) ms = 0;
+    int64_t h = ms / 3600000; ms %= 3600000;
+    int64_t m = ms / 60000; ms %= 60000;
+    int64_t s = ms / 1000; ms %= 1000;
+    char b[48];
+    snprintf(b, sizeof(b), "%lld:%02lld:%02lld.%02lld",
+             (long long)h, (long long)m, (long long)s, (long long)(ms / 10));
+    return b;
+}
+
+static bool MapSubtitleTime(int64_t srcStart, int64_t srcEnd, double trimStart,
+                            double trimEnd, double speed, int64_t *outStart, int64_t *outEnd) {
+    if (!std::isfinite(speed) || speed <= 0.0 || !std::isfinite(trimStart)) return false;
+    int64_t trimStartMs = (int64_t)llround(trimStart * 1000.0);
+    if (trimStartMs < 0) trimStartMs = 0;
+    int64_t trimEndMs = trimEnd >= 0.0 ? (int64_t)llround(trimEnd * 1000.0) : INT64_MAX;
+    if (trimEndMs != INT64_MAX && trimEndMs <= trimStartMs) return false;
+    if (srcEnd <= trimStartMs) return false;
+    if (srcStart < trimStartMs) srcStart = trimStartMs;
+    if (trimEndMs != INT64_MAX) {
+        if (srcStart >= trimEndMs) return false;
+        if (srcEnd > trimEndMs) srcEnd = trimEndMs;
+    }
+    if (srcEnd <= srcStart) return false;
+    int64_t os = (int64_t)llround((double)(srcStart - trimStartMs) / speed);
+    int64_t oe = (int64_t)llround((double)(srcEnd - trimStartMs) / speed);
+    if (os < 0) os = 0;
+    if (oe <= os) return false;
+    *outStart = os;
+    *outEnd = oe;
+    return true;
+}
+
+static bool ReadSubtitleLines(const std::string &path, std::vector<std::string> *out) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        out->push_back(line);
+    }
+    if (!out->empty() && out->front().size() >= 3 &&
+        (unsigned char)out->front()[0] == 0xEF &&
+        (unsigned char)out->front()[1] == 0xBB &&
+        (unsigned char)out->front()[2] == 0xBF) {
+        out->front().erase(0, 3);
+    }
+    return true;
+}
+
+class TempSubtitleFile {
+public:
+    ~TempSubtitleFile() {
+        if (!path_.empty()) std::remove(path_.c_str());
+    }
+    bool Init(const std::string &source, const std::string &tempDir,
+              const std::string &ext, std::string *error) {
+        std::string dir = tempDir;
+        if (dir.empty()) {
+            size_t slash = source.find_last_of("/\\");
+            dir = slash == std::string::npos ? "." : source.substr(0, slash);
+        }
+        static std::atomic<unsigned long> seq{0};
+        char name[96];
+        snprintf(name, sizeof(name), ".ffmpeg_ohos_subs_%ld_%lu.%s",
+                 (long)getpid(), (unsigned long)seq.fetch_add(1), ext.c_str());
+        path_ = dir + "/" + name;
+        if (path_.size() > 900) {
+            if (error) *error = "temporary subtitle path too long";
+            path_.clear();
+            return false;
+        }
+        return true;
+    }
+    const std::string &Path() const { return path_; }
+    void Clear() { path_.clear(); }
+private:
+    std::string path_;
+};
+
+static bool RewriteSrt(const std::string &path, const std::string &outPath,
+                       double trimStart, double trimEnd, double speed,
+                       int *dropped, std::string *error) {
+    std::vector<std::string> lines;
+    if (!ReadSubtitleLines(path, &lines)) { if (error) *error = "read failed"; return false; }
+    std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+    if (!out) { if (error) *error = "open temp failed"; return false; }
+    size_t i = 0;
+    bool first = true;
+    while (i < lines.size()) {
+        while (i < lines.size() && TrimCopy(lines[i]).empty()) i++;
+        if (i >= lines.size()) break;
+        std::vector<std::string> block;
+        while (i < lines.size() && !TrimCopy(lines[i]).empty()) block.push_back(lines[i++]);
+        if (block.size() < 2) { if (error) *error = "malformed cue"; return false; }
+        size_t timing = block[0].find("-->") != std::string::npos ? 0 : 1;
+        if (timing >= block.size()) { if (error) *error = "missing timing"; return false; }
+        const std::string &tl = block[timing];
+        size_t arrow = tl.find("-->");
+        if (arrow == std::string::npos) { if (error) *error = "missing arrow"; return false; }
+        std::string left = TrimCopy(tl.substr(0, arrow));
+        std::string right = TrimCopy(tl.substr(arrow + 3));
+        size_t sp = right.find_first_of(" \t");
+        std::string endToken = sp == std::string::npos ? right : right.substr(0, sp);
+        std::string suffix = sp == std::string::npos ? "" : right.substr(sp);
+        int64_t ss = 0, se = 0, os = 0, oe = 0;
+        if (!ParseSrtMs(left, &ss) || !ParseSrtMs(endToken, &se)) {
+            if (error) *error = "bad timing";
+            return false;
+        }
+        if (!MapSubtitleTime(ss, se, trimStart, trimEnd, speed, &os, &oe)) {
+            (*dropped)++;
+            continue;
+        }
+        if (!first) out << "\n";
+        first = false;
+        if (timing == 1) out << block[0] << "\n";
+        out << FormatSrtMs(os) << " --> " << FormatSrtMs(oe) << suffix << "\n";
+        for (size_t k = timing + 1; k < block.size(); ++k) out << block[k] << "\n";
+    }
+    return true;
+}
+
+static std::vector<std::string> SplitAssFields(const std::string &rest, size_t count) {
+    std::vector<std::string> fields;
+    size_t pos = 0;
+    for (size_t i = 0; i + 1 < count; ++i) {
+        size_t comma = rest.find(',', pos);
+        if (comma == std::string::npos) return {};
+        fields.push_back(rest.substr(pos, comma - pos));
+        pos = comma + 1;
+    }
+    fields.push_back(rest.substr(pos));
+    return fields;
+}
+
+static bool RewriteAss(const std::string &path, const std::string &outPath,
+                       double trimStart, double trimEnd, double speed,
+                       int *dropped, std::string *error) {
+    std::vector<std::string> lines;
+    if (!ReadSubtitleLines(path, &lines)) { if (error) *error = "read failed"; return false; }
+    std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
+    if (!out) { if (error) *error = "open temp failed"; return false; }
+    bool inEvents = false;
+    bool sawEvents = false;
+    int startIdx = -1, endIdx = -1;
+    size_t fieldCount = 0;
+    for (const std::string &line : lines) {
+        std::string t = TrimCopy(line);
+        if (t == "[Events]") { inEvents = true; sawEvents = true; out << line << "\n"; continue; }
+        if (inEvents && t.size() > 1 && t.front() == '[') { inEvents = false; }
+        if (inEvents && t.rfind("Format:", 0) == 0) {
+            std::string rest = TrimCopy(t.substr(7));
+            std::vector<std::string> f;
+            size_t pos = 0;
+            while (true) {
+                size_t comma = rest.find(',', pos);
+                if (comma == std::string::npos) { f.push_back(rest.substr(pos)); break; }
+                f.push_back(rest.substr(pos, comma - pos));
+                pos = comma + 1;
+            }
+            if (f.empty()) { if (error) *error = "bad Event Format"; return false; }
+            fieldCount = f.size();
+            startIdx = endIdx = -1;
+            for (size_t k = 0; k < f.size(); ++k) {
+                std::string n = TrimCopy(f[k]);
+                if (n == "Start") startIdx = (int)k;
+                if (n == "End") endIdx = (int)k;
+            }
+            if (startIdx < 0 || endIdx < 0) { if (error) *error = "Event Format missing Start/End"; return false; }
+            out << line << "\n";
+            continue;
+        }
+        if (inEvents && t.rfind("Dialogue:", 0) == 0) {
+            if (startIdx < 0 || endIdx < 0 || fieldCount == 0) {
+                if (error) *error = "Dialogue before Format";
+                return false;
+            }
+            std::string rest = line.substr(line.find(':') + 1);
+            if (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.erase(0, 1);
+            std::vector<std::string> f = SplitAssFields(rest, fieldCount);
+            if (f.size() != fieldCount) { if (error) *error = "bad Dialogue fields"; return false; }
+            int64_t ss = 0, se = 0, os = 0, oe = 0;
+            if (!ParseAssMs(TrimCopy(f[startIdx]), &ss) || !ParseAssMs(TrimCopy(f[endIdx]), &se)) {
+                if (error) *error = "bad ASS timing";
+                return false;
+            }
+            if (!MapSubtitleTime(ss, se, trimStart, trimEnd, speed, &os, &oe)) {
+                (*dropped)++;
+                continue;
+            }
+            f[startIdx] = FormatAssMs(os);
+            f[endIdx] = FormatAssMs(oe);
+            out << "Dialogue:";
+            for (size_t k = 0; k < f.size(); ++k) out << (k ? "," : "") << f[k];
+            out << "\n";
+            continue;
+        }
+        out << line << "\n";
+    }
+    if (!sawEvents) { if (error) *error = "missing [Events]"; return false; }
+    return true;
+}
+
+static bool RewriteSubtitleToOutputTime(const std::string &source,
+                                        const std::string &tempDir,
+                                        double trimStart, double trimEnd, double speed,
+                                        TempSubtitleFile *temp, std::string *error,
+                                        int *dropped, std::string *format) {
+    std::string ext = source;
+    size_t slash = ext.find_last_of("/\\");
+    if (slash != std::string::npos) ext = ext.substr(slash + 1);
+    size_t dot = ext.find_last_of('.');
+    if (dot == std::string::npos) { if (error) *error = "missing subtitle extension"; return false; }
+    std::string e = ext.substr(dot + 1);
+    std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    if (e != "srt" && e != "ass") {
+        if (error) *error = "source timebase supports SRT/ASS only";
+        return false;
+    }
+    if (!temp->Init(source, tempDir, e, error)) return false;
+    *format = e;
+    *dropped = 0;
+    return e == "srt"
+        ? RewriteSrt(source, temp->Path(), trimStart, trimEnd, speed, dropped, error)
+        : RewriteAss(source, temp->Path(), trimStart, trimEnd, speed, dropped, error);
 }
 
 class AudioFilterGraph {
@@ -666,7 +949,9 @@ void ScaleToNv12(const AVFrame *src, AVFrame *dst) {
 }
 static int MuxTsThenMp4(std::vector<OutPkt> &packets, AVCodecContext *venc,
                         AVCodecContext *aenc, const std::string &dstPath,
-                        const std::string &container, double speed) {
+                        const std::string &container, double speed,
+                        int64_t *muxedFrames) {
+    if (muxedFrames) *muxedFrames = 0;
     const std::string tsPath = dstPath + ".ts";
     AVFormatContext *ts = nullptr;
     if (avformat_alloc_output_context2(&ts, nullptr, "mpegts", tsPath.c_str()) < 0) return -1;
@@ -776,7 +1061,10 @@ static int MuxTsThenMp4(std::vector<OutPkt> &packets, AVCodecContext *venc,
             av_packet_rescale_ts(pkt, src->time_base, dst->time_base);
             pkt->stream_index = dst->index;
             pkt->pos = -1;
-            av_interleaved_write_frame(out, pkt);
+            int wret = av_interleaved_write_frame(out, pkt);
+            if (wret >= 0 && dst->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && muxedFrames) {
+                (*muxedFrames)++;
+            }
             written++;
         }
         av_packet_unref(pkt);
@@ -868,6 +1156,8 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
     std::vector<OutPkt> packets;
     std::vector<float> pcm;
     int frames = 0, vpackets = 0, apackets = 0;
+int64_t decodedFrames = 0, trimmedFrames = 0, filteredFrames = 0;
+int64_t encodedFrames = 0, muxedFrames = 0;
     int failed = 0;
     if (hevc) {
         OH_AVCapability *hw = OH_AVCodec_GetCapabilityByCategory(
@@ -1068,6 +1358,35 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                     else if (wmPosition == "center") { plan.textX = "(w-tw)/2"; plan.textY = "(h-th)/2"; }
                     else { plan.textX = "24"; plan.textY = "24"; }
                 }
+                TempSubtitleFile tempSubtitle;
+                VideoPlan effectivePlan = plan;
+                if (!effectivePlan.subtitlePath.empty() &&
+                    effectivePlan.subtitleTimebase == SubtitleTimebase::Source) {
+                    std::string lower = effectivePlan.subtitlePath;
+                    std::transform(lower.begin(), lower.end(), lower.begin(),
+                                   [](unsigned char c) { return (char)std::tolower(c); });
+                    const bool vtt = lower.size() >= 4 && lower.substr(lower.size() - 4) == ".vtt";
+                    if (vtt) {
+                        OH_LOG_WARN(LOG_APP, "[subs] source timebase unsupported for .vtt; skip subtitles");
+                        effectivePlan.subtitlePath.clear();
+                    } else if (plan.trim || plan.speed != 1.0) {
+                        std::string err, fmt;
+                        int dropped = 0;
+                        if (RewriteSubtitleToOutputTime(plan.subtitlePath, plan.subtitleTempDir,
+                                                       plan.trimStart, plan.trimEnd, plan.speed,
+                                                       &tempSubtitle, &err, &dropped, &fmt)) {
+                            effectivePlan.subtitlePath = tempSubtitle.Path();
+                            OH_LOG_INFO(LOG_APP,
+                                        "[subs] timebase=source format=%{public}s temp=%{public}s dropped=%{public}d",
+                                        fmt.c_str(), effectivePlan.subtitlePath.c_str(), dropped);
+                        } else {
+                            OH_LOG_ERROR(LOG_APP,
+                                         "[subs] timebase=source parse failed file=%{public}s reason=%{public}s; skip subtitles",
+                                         plan.subtitlePath.c_str(), err.c_str());
+                            effectivePlan.subtitlePath.clear();
+                        }
+                    }
+                }
                 ImageOverlayFilter img;
                 PipVideo pip;
                 bool pipOk = false;
@@ -1086,13 +1405,14 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                     }
                     if (!logoFrame) OH_LOG_ERROR(LOG_APP, "[overlay] image load failed: %{public}s", imgErr.c_str());
                 }
-                const bool useGraph = watermark || logoFrame != nullptr || pipOk;
+                const bool useGraph = watermark || logoFrame != nullptr || pipOk ||
+                                      !effectivePlan.subtitlePath.empty();
                 bool wmOk = false;
                 if (useGraph) {
                     wmOk = img.Init(inW, inH, outW, outH,
                                     pipOk ? pip.Width() : (logoFrame ? logoFrame->width : 0),
                                     pipOk ? pip.Height() : (logoFrame ? logoFrame->height : 0),
-                                    fontPath, wmText, AVRational{1, 1000}, plan);
+                                    fontPath, wmText, AVRational{1, 1000}, effectivePlan);
                     if (wmOk && logoFrame && !pipOk) wmOk = img.SendLogo(logoFrame) >= 0;
                 }
                 if (logoFrame) av_frame_free(&logoFrame);
@@ -1104,7 +1424,6 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                 }
                 double speedAcc = 0.0;
                 int64_t sendPts = 0;
-                int64_t filterFrames = 0, encoderFrames = 0;
                 auto enqueueVideoPacket = [&]() {
                     OutPkt op;
                     op.pkt = av_packet_clone(pkt);
@@ -1118,6 +1437,7 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                     op.when = stamp * av_q2d(outTb);
                     op.tb = outTb;
                     packets.push_back(op);
+                    encodedFrames++;
                     vpackets++;
                     av_packet_unref(pkt);
                 };
@@ -1125,11 +1445,15 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                     if (pkt->stream_index != vidx) { av_packet_unref(pkt); continue; }
                     if (avcodec_send_packet(vdec, pkt) == 0) {
                         while (avcodec_receive_frame(vdec, frame) == 0) {
+                            decodedFrames++;
                             av_frame_make_writable(nv);
                             ScaleToNv12(frame, nv);
                             nv->pts = frames++;
                             if (plan.trim) {
-                                if (nv->pts < trimStartPts || nv->pts >= trimEndPts) continue;
+                                if (nv->pts < trimStartPts || nv->pts >= trimEndPts) {
+                                    trimmedFrames++;
+                                    continue;
+                                }
                                 nv->pts -= trimStartPts;
                             }
                             nv->pts = (int64_t)(nv->pts * 1000.0 * srcRate.den / srcRate.num + 0.5);
@@ -1159,7 +1483,7 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                             }
                             if (sendFrame) sendFrame->pts = sendPts;
                             sendPts++;
-                            filterFrames++;
+                            filteredFrames++;
                             int sfr;
                             for (;;) {
                                 sfr = avcodec_send_frame(venc, sendFrame);
@@ -1175,7 +1499,6 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                                 failed = 21;
                             }
                             if (sfr == 0) {
-                                encoderFrames++;
                                 while (avcodec_receive_packet(venc, pkt) == 0) {
                                     enqueueVideoPacket();
                                 }
@@ -1234,23 +1557,39 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                     op.when = stamp * av_q2d(outTb);
                     op.tb = outTb;
                     packets.push_back(op);
+                    encodedFrames++;
                     vpackets++;
                     av_packet_unref(pkt);
                 }
-                OH_LOG_INFO(LOG_APP, "[vtrans] stage=6 video frames=%{public}d packets=%{public}d filter_frames=%{public}lld encoder_frames=%{public}lld",
-                            frames, vpackets, (long long)filterFrames, (long long)encoderFrames);
-                if (filterFrames != encoderFrames) {
-                    OH_LOG_WARN(LOG_APP, "[vtrans] frame count mismatch filter=%{public}lld encoder=%{public}lld diff=%{public}lld",
-                                (long long)filterFrames, (long long)encoderFrames,
-                                (long long)(filterFrames - encoderFrames));
-                }
+                OH_LOG_INFO(LOG_APP, "[vtrans] stage=6 video frames=%{public}d packets=%{public}d filtered_frames=%{public}lld encoded_frames=%{public}lld",
+                            frames, vpackets, (long long)filteredFrames, (long long)encodedFrames);
             }
         }
 
         // 手写 AVCC 极易在海思芯片上引发随机花屏，故采用 TS 中转 + FFmpeg 原生 remux。
         // ---- two-stage mux: AnnexB -> MPEG-TS -> MP4 remux ----
         if (!failed) {
-            if (MuxTsThenMp4(packets, venc, aenc, dstPath, container, plan.speed) != 0) failed = 11;
+            if (MuxTsThenMp4(packets, venc, aenc, dstPath, container, plan.speed, &muxedFrames) != 0) failed = 11;
+        }
+        OH_LOG_INFO(LOG_APP, "[vtrans] frame_stats decoded=%{public}lld trimmed=%{public}lld filtered=%{public}lld encoded=%{public}lld muxed=%{public}lld",
+                    (long long)decodedFrames, (long long)trimmedFrames,
+                    (long long)filteredFrames, (long long)encodedFrames,
+                    (long long)muxedFrames);
+        if (decodedFrames != trimmedFrames + filteredFrames) {
+            OH_LOG_WARN(LOG_APP, "[vtrans] frame mismatch decoded=%{public}lld != trimmed=%{public}lld + filtered=%{public}lld diff=%{public}lld",
+                        (long long)decodedFrames, (long long)trimmedFrames,
+                        (long long)filteredFrames,
+                        (long long)(decodedFrames - trimmedFrames - filteredFrames));
+        }
+        if (filteredFrames != encodedFrames) {
+            OH_LOG_WARN(LOG_APP, "[vtrans] frame mismatch filtered=%{public}lld != encoded=%{public}lld diff=%{public}lld",
+                        (long long)filteredFrames, (long long)encodedFrames,
+                        (long long)(filteredFrames - encodedFrames));
+        }
+        if (encodedFrames != muxedFrames) {
+            OH_LOG_WARN(LOG_APP, "[vtrans] frame mismatch encoded=%{public}lld != muxed=%{public}lld diff=%{public}lld",
+                        (long long)encodedFrames, (long long)muxedFrames,
+                        (long long)(encodedFrames - muxedFrames));
         }
         if (out) {
             if (out->pb) avio_closep(&out->pb);
@@ -1263,7 +1602,12 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
             std::ostringstream os;
             os << "{\"state\":2,\"size\":" << (long long)st.st_size
                << ",\"frames\":" << frames << ",\"vpackets\":" << vpackets
-               << ",\"apackets\":" << apackets << "}";
+               << ",\"apackets\":" << apackets
+               << ",\"decoded_frames\":" << (long long)decodedFrames
+               << ",\"trimmed_frames\":" << (long long)trimmedFrames
+               << ",\"filtered_frames\":" << (long long)filteredFrames
+               << ",\"encoded_frames\":" << (long long)encodedFrames
+               << ",\"muxed_frames\":" << (long long)muxedFrames << "}";
             SetStatus(2, os.str());
             if (result) *result = os.str();
             OH_LOG_INFO(LOG_APP, "[vtrans] stage=12 done size=%{public}lld",

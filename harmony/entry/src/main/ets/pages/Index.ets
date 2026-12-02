@@ -66,6 +66,11 @@ struct Index {
       }
 
       Row({ space: 12 }) {
+      Button('源时间轴三组')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.sourceBatch(); })
+
         Button('Play（内置样例）')
           .onClick(() => {
             this.onPlay();
@@ -696,7 +701,7 @@ struct Index {
         const opts = '{"trimStart":5,"trimEnd":15,' +
           '"textX":"20","textY":"20",' +
           '"pipPath":"' + src + '","pipEnableStart":2,"pipEnableEnd":6,' +
-          '"subtitlePath":"' + subPath + '","fontsDir":"' + fonts + '",' +
+          '"subtitleTimebase":"output","subtitleTempDir":"' + ctx.cacheDir + '","subtitlePath":"' + subPath + '","fontsDir":"' + fonts + '",' +
           '"subtitleStyle":"' + item.style + '",' +
           '"speed":1.0,"atempo":1.0}';
         this.status = `B 四组 ${item.tag} 中…`;
@@ -723,7 +728,7 @@ struct Index {
       const font = await this.ensureSample('SourceHanSansCN-Regular.otf');
       await this.ensureSample('subs_force.srt');
       const opts = '{"trimStart":5,"trimEnd":15,"textX":"20","textY":"20",' +
-        '"subtitlePath":"' + ctx.filesDir + '/subs_force.srt",' +
+        '"subtitleTimebase":"output","subtitleTempDir":"' + ctx.cacheDir + '","subtitlePath":"' + ctx.filesDir + '/subs_force.srt",' +
         '"fontsDir":"' + ctx.filesDir + '",' +
         '"subtitleStyle":"FontName=NoSuchFontXYZ","speed":1.0,"atempo":1.0}';
       this.status = 'bad_font 测试中…';
@@ -736,6 +741,45 @@ struct Index {
         if (s.state === 3) { this.status = `bad_font 失败 ${s.stage}`; return; }
       }
     } catch (e) { this.status = `bad_font 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async sourceBatch(): Promise<void> {
+    interface SourceCase { tag: string; sub: string; speed: number; }
+    const cases: SourceCase[] = [
+      { tag: 'srt_1x', sub: 'subs_source.srt', speed: 1.0 },
+      { tag: 'srt_125x', sub: 'subs_source.srt', speed: 1.25 },
+      { tag: 'ass_1x', sub: 'subs_source.ass', speed: 1.0 }
+    ];
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('bbb_rabbit_30s.mp4');
+      const font = await this.ensureSample('SourceHanSansCN-Regular.otf');
+      for (let i = 0; i < cases.length; i++) {
+        const c = cases[i];
+        await this.ensureSample(c.sub);
+        const dst = `${ctx.filesDir}/source_${c.tag}.mp4`;
+        const opts = '{"trimStart":5,"trimEnd":15,"textX":"20","textY":"20",' +
+          '"pipPath":"' + src + '","pipEnableStart":2,"pipEnableEnd":6,' +
+          '"subtitleTimebase":"source","subtitleTempDir":"' + ctx.cacheDir + '",' +
+          '"subtitlePath":"' + ctx.filesDir + '/' + c.sub + '","fontsDir":"' + ctx.filesDir + '",' +
+          '"speed":' + c.speed.toString() + ',"atempo":' + c.speed.toString() + '}';
+        this.status = `源时间轴 ${c.tag}…`;
+        FFmpegOhos.videoTranscode(src, dst,
+          `watermark|FFmpeg-ohos|center|48|white|${font}|100|1`, '720p', 1.0, '', opts);
+        for (let j = 0; j < 240; j++) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 500));
+          const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
+          if (s.state === 2) break;
+          if (s.state === 3) { this.status = `源时间轴 ${c.tag} 失败`; return; }
+        }
+      }
+      this.status = '源时间轴三组完成';
+      const first = `${ctx.filesDir}/source_${cases[0].tag}.mp4`;
+      if (this.surfaceId.length > 0) {
+        const playR = FFmpegOhos.videoPlay(first, this.surfaceId, false, false);
+        this.status += playR.ok ? '\n已播放 source_srt_1x' : `\n播放失败: ${playR.data}`;
+      }
+    } catch (e) { this.status = `源时间轴异常: ${JSON.stringify(e)}`; }
   }
 
   async specialBatch(): Promise<void> {
@@ -757,7 +801,7 @@ struct Index {
         const dst = `${ctx.filesDir}/special_${c.tag}.mp4`;
         const opts = '{"trimStart":5,"trimEnd":15,"textX":"20","textY":"20",' +
           '"pipPath":"' + src + '","pipEnableStart":2,"pipEnableEnd":6,' +
-          '"subtitlePath":"' + ctx.filesDir + '/' + c.sub + '",' +
+          '"subtitleTimebase":"output","subtitleTempDir":"' + ctx.cacheDir + '","subtitlePath":"' + ctx.filesDir + '/' + c.sub + '",' +
           '"fontsDir":"' + ctx.filesDir + '","subtitleStyle":"' + c.style + '",' +
           '"speed":' + c.speed.toString() + ',"atempo":' + c.speed.toString() + '}';
         this.status = `特殊测试 ${c.tag}…`;
@@ -785,7 +829,7 @@ struct Index {
         '"textX":"(w-tw)/2","textY":"(h-th)/2",' +
         '"pipPath":"' + src + '","pipEnableStart":2,"pipEnableEnd":6,' +
         '"pipX":"(W-w)/2","pipY":"(H-h)/2",' +
-        '"subtitlePath":"' + ctx.filesDir + '/subs_audit2.ass",' +
+        '"subtitleTimebase":"output","subtitleTempDir":"' + ctx.cacheDir + '","subtitlePath":"' + ctx.filesDir + '/subs_audit2.ass",' +
         '"fontsDir":"' + ctx.filesDir + '","speed":1.0,"atempo":1.0}';
       this.status = '层级重叠测试中…';
       FFmpegOhos.videoTranscode(src, dst,
@@ -814,7 +858,7 @@ struct Index {
         const style = mode === 'bad_font' ? 'FontName=NoSuchFontXYZ' : '';
         const dst = `${ctx.filesDir}/degrade_${mode}.mp4`;
         const opts = '{"trimStart":5,"trimEnd":15,"textX":"20","textY":"20",' +
-          '"subtitlePath":"' + subPath + '","fontsDir":"' + fonts + '",' +
+          '"subtitleTimebase":"output","subtitleTempDir":"' + ctx.cacheDir + '","subtitlePath":"' + subPath + '","fontsDir":"' + fonts + '",' +
           '"subtitleStyle":"' + style + '","speed":1.0,"atempo":1.0}';
         this.status = `降级测试 ${mode}…`;
         FFmpegOhos.videoTranscode(src, dst,
@@ -848,7 +892,7 @@ struct Index {
         '"brightness":0.08,"contrast":1.10,"saturation":1.15,' +
         '"textX":"20","textY":"20",' +
         '"pipPath":"' + src + '","pipEnableStart":2,"pipEnableEnd":6,' +
-        '"subtitlePath":"' + subPath + '","fontsDir":"' + fonts + '",' +
+        '"subtitleTimebase":"output","subtitleTempDir":"' + ctx.cacheDir + '","subtitlePath":"' + subPath + '","fontsDir":"' + fonts + '",' +
         '"subtitleStyle":"' + style + '",' +
         '"speed":' + speed.toString() + ',"atempo":' + speed.toString() + '}';
       this.status = '字幕审计中…';

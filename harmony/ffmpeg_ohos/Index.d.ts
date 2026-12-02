@@ -30,6 +30,8 @@ export interface TranscodeOptions {
   subtitlePath?: string;
   fontsDir?: string;
   subtitleStyle?: string;
+  subtitleTimebase?: 'source' | 'output';
+  subtitleTempDir?: string;
 }
 
 export declare class FFmpegOhos {
