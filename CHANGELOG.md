@@ -2,6 +2,19 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v1.0.1（2026-12-03）
+
+### Documentation
+
+- 归档 x86_64 模拟器实测：探针/音频/字幕/GIF 通过，H.264 视频编码因 `h264_ohcodec` open 失败（stage=5）未通过。
+- README 更新 x86_64 真实边界，并记录仓库历史大文件导致 clone 较慢的事实。
+- docs/14-x86_64-regression.md 纳入版本库。
+- HANDOFF 保持本地忽略，不进入 Git。
+
+### Notes
+
+- 不重写已发布历史；不新增 HLS/RTSP/TLS/专业软编。
+
 ## v1.0.0（2026-12-03）
 
 ### Added

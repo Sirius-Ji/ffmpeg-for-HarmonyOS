@@ -1,11 +1,11 @@
 # ffmpeg-for-HarmonyOS
 
-> v1.0.0 保留 x86_64 编译产物与符号校验；2026-12-03 已在 HarmonyOS 6.0/API20 x86_64 模拟器实测，探针/音频转码/字幕提取/GIF 通过，但 `h264_ohcodec` 视频编码器 open 失败（`failed=5`），x86 视频转码未通过。
+> v1.0.1 保留 x86_64 编译产物与符号校验；2026-12-03 已在 HarmonyOS 6.0/API20 x86_64 模拟器实测，探针/音频转码/字幕提取/GIF 通过，但 `h264_ohcodec` 视频编码器 open 失败（`failed=5`），x86 视频转码未通过。
 
 > **v1.0.0 · M5.2 单一源构建**
 >
-> 同时提供 ArkTS HAR（`ffmpeg_ohos-v1.0.0.har`）和 C++ ZIP SDK
-> （`ffmpeg-ohos-sdk-v1.0.0.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
+> 同时提供 ArkTS HAR（`ffmpeg_ohos-v1.0.1.har`）和 C++ ZIP SDK
+> （`ffmpeg-ohos-sdk-v1.0.1.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
 > 全量强清重链，HAR 与 ZIP 均来自同一份 `prebuilt/<abi>` 字节。
 > 视频硬解、零拷贝渲染、文字/图片水印、音视频多格式转码均已真机验证。
 > **API 仍可能变更**，欢迎试用、集成、提 Issue 和 PR。
@@ -69,7 +69,7 @@ HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `exter
 > 任一 SONAME 变更视为**破坏性更新**，需升级 major 版本；升级 FFmpeg
 > n10 或 zlib 主版本时必须重新核对整条 NEEDED 链。
 
-## 🚀 v1.0.0 更新亮点
+## 🚀 v1.0.1 更新亮点
 
 - libass 字幕：SRT / ASS / WebVTT，`subtitlePath/fontsDir` + `fontsdir` + `force_style`。
 - VideoPlan 视频链：trim/crop/color、任意坐标水印、图片旋转、2–6s PiP。
@@ -405,6 +405,7 @@ LICENSES/       # 第三方许可证全文
 - **pipe/FIFO 已知边界**：命名 FIFO 在应用沙箱中测试会阻塞，无法稳定建立读写端；正式构建**不启用 `pipe` 协议**，
   只保留现有 fd 直读。需要流式输入时优先使用自定义 AVIO ring 或本地沙盒文件。
 - **x86_64 运行验收边界**：2026-12-03 已在 HarmonyOS 6.0.0 (API 20) x86_64 模拟器实测。探针、音频转码、字幕提取、GIF 导出通过；但 `h264_ohcodec` 视频编码器 open 失败（`stage=5`，`decoded=0`），因此所有 H.264 视频转码/水印/PiP/字幕渲染/AVI/RTMP 编码路径在 x86 上未通过。详细日志见 `docs/14-x86_64-regression.md`。当前版本仅提供 arm64-v8a 的视频编码真机验收证据。
+- **仓库历史提示**：早期提交包含大型测试素材（单个 ProRes 约 54MB，累计约 137MB），克隆时可能较慢，但不影响核心代码和产物构建；这些大文件已停止继续跟踪，详见 HANDOFF 的历史处理章节。
 - **feedNetworkData 返回契约**：返回 `data` 为 `{"accepted":N,"full":bool}`；ring 满时调用会阻塞等待，
   `full=true` 表示本次喂入曾触发满缓冲；stop 后旧 ring 不复用，重新 open 才能开始新会话。
 - 视频渲染支持 `videoPlay(path, surfaceId, bufferMode?, cropMode?)`：默认 **FIT 留黑边**，
