@@ -20,6 +20,8 @@
 #include "video_player.h"
 #include "video_transcode.h"
 #include "extract_media.h"
+#include "network_avio.h"
+#include "stream_push.h"
 #include "transcoder.h"
 
 #undef LOG_DOMAIN
@@ -368,8 +370,65 @@ napi_value ExtractMediaFn(napi_env env, napi_callback_info info) {
     return MakeResult(env, rc == 0, json);
 }
 
-napi_value ExtractSubtitleFn(napi_env env, napi_callback_info info) {
+napi_value PushStreamFn(napi_env env, napi_callback_info info) {
     size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (argc < 2) return ResultError(env, "pushStream(src, rtmpUrl): missing args");
+    std::string json;
+    int rc = PushStream(GetString(env, argv[0]), GetString(env, argv[1]), &json);
+    return MakeResult(env, rc == 0, json);
+}
+
+napi_value PipeProbeFn(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (argc < 1) return ResultError(env, "pipeProbe(src): missing args");
+    std::string json;
+    int rc = PipeProbe(GetString(env, argv[0]), &json);
+    return MakeResult(env, rc == 0, json);
+}
+
+napi_value OpenUrlWithCustomIoFn(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    const std::string url = argc >= 1 ? GetString(env, argv[0]) : "custom-network-input";
+    const std::string dst = argc >= 2 ? GetString(env, argv[1]) : "";
+    network_avio::Start(url, dst);
+    return MakeResult(env, true, network_avio::StatusJson());
+}
+
+napi_value FeedNetworkDataFn(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value argv[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (argc < 1) return ResultError(env, "feedNetworkData(uint8array): missing args");
+    napi_typedarray_type type;
+    size_t length = 0;
+    void *data = nullptr;
+    napi_value arraybuffer = nullptr;
+    size_t offset = 0;
+    if (napi_get_typedarray_info(env, argv[0], &type, &length, &data, &arraybuffer, &offset) != napi_ok ||
+        (data == nullptr && length > 0)) {
+        return ResultError(env, "feedNetworkData: not a typed array");
+    }
+    int rc = network_avio::Feed(static_cast<const uint8_t *>(data), length);
+    if (rc != 0) return ResultError(env, "feedNetworkData: ring full/stopped");
+    return MakeResult(env, true, network_avio::StatusJson());
+}
+
+napi_value StopNetworkStreamFn(napi_env env, napi_callback_info /*info*/) {
+    network_avio::Stop();
+    return MakeResult(env, true, network_avio::StatusJson());
+}
+
+napi_value NetworkStreamStatusFn(napi_env env, napi_callback_info /*info*/) {
+    return MakeResult(env, true, network_avio::StatusJson());
+}
+
+napi_value ExtractSubtitleFn(napi_env env, napi_callback_info info) {    size_t argc = 2;
     napi_value argv[2] = {nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 2) return ResultError(env, "extractSubtitle(src,dst): missing args");
@@ -502,6 +561,12 @@ napi_value Init(napi_env env, napi_value exports) {
         {"imageProbe", nullptr, ImageProbeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoTranscodeStatus", nullptr, VideoTranscodeStatusFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"extractSubtitle", nullptr, ExtractSubtitleFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"openUrlWithCustomIo", nullptr, OpenUrlWithCustomIoFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"feedNetworkData", nullptr, FeedNetworkDataFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"stopNetworkStream", nullptr, StopNetworkStreamFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"networkStreamStatus", nullptr, NetworkStreamStatusFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"pushStream", nullptr, PushStreamFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"pipeProbe", nullptr, PipeProbeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setVolume", nullptr, SetVolumeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"decoderSetHardware", nullptr, DecoderSetHardwareFn, nullptr, nullptr, nullptr, napi_default, nullptr},
     };

@@ -128,7 +128,7 @@ build_one() {
     --enable-libmp3lame \
     --enable-zlib \
     --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb \
-    --enable-protocol=file,tcp,udp,http \
+    --enable-protocol=file,tcp,udp,http,rtmp \
     $extra \
     > "$LOGS/configure-$abi.log" 2>&1 || {
       log "configure FAILED ($abi)"; tail -40 "$LOGS/configure-$abi.log"; return 1; }

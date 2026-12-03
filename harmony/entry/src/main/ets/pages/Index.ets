@@ -90,6 +90,16 @@ struct Index {
         .enabled(!this.busy)
         .onClick(() => { this.subtitleExtractTest(); })
 
+      Button('RTMP 推流')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.rtmpTest(); })
+
+      Button('AVIO 伪网络')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.avioTest(); })
+
       Button('GIF 导出')
         .fontSize(13)
         .enabled(!this.busy)
@@ -866,6 +876,56 @@ struct Index {
         if (st.state === 3) { this.status = `amix 失败 ${st.stage}`; return; }
       }
     } catch (e) { this.status = `amix 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async rtmpTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = `${ctx.filesDir}/avio_output.mp4`;
+      this.status = 'RTMP 推流中…';
+      const r = FFmpegOhos.pushStream(src, 'rtmp://127.0.0.1:1935/live/test');
+      this.status = r.ok ? `RTMP 完成: ${r.data}` : `RTMP 失败: ${r.data}`;
+    } catch (e) { this.status = `RTMP 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async avioTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('avio_src5.mp4');
+      const dst = `${ctx.filesDir}/avio_output.mp4`;
+      FFmpegOhos.openUrlWithCustomIo('custom:dummy', dst);
+      const file = fs.openSync(src, fs.OpenMode.READ_ONLY);
+      const buf = new ArrayBuffer(64 * 1024);
+      let total = 0;
+      for (;;) {
+        const n = fs.readSync(file.fd, buf);
+        if (n <= 0) break;
+        const r = FFmpegOhos.feedNetworkData(new Uint8Array(buf.slice(0, n)));
+        if (!r.ok) { this.status = `AVIO feed 失败: ${r.data}`; break; }
+        total += n;
+      }
+      fs.closeSync(file);
+      FFmpegOhos.feedNetworkData(new Uint8Array(0));
+      let st: Record<string, string> = {};
+      for (let i = 0; i < 240; i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 250));
+        st = JSON.parse(FFmpegOhos.networkStreamStatus().data) as Record<string, string>;
+        if (st.state === 'completed') break;
+        if (st.state === 'failed') break;
+      }
+      if (st.state !== 'completed') {
+        this.status = `AVIO 失败: ${JSON.stringify(st)} feed=${total}`;
+        FFmpegOhos.stopNetworkStream();
+        return;
+      }
+      this.status = `AVIO 完成 ${st.detail ?? ''} feed=${total}`;
+      for (let n = 0; n < 3; n++) {
+        const p = FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
+        if (!p.ok) { this.status = `AVIO 播放失败: ${p.data}`; break; }
+        this.status = `AVIO 循环播放 ${n + 1}/3`;
+        await new Promise<void>((resolve) => setTimeout(resolve, 5200));
+      }
+    } catch (e) { this.status = `AVIO 异常: ${JSON.stringify(e)}`; }
   }
 
   async proresTest(): Promise<void> {

@@ -16,6 +16,20 @@ export class FFmpegOhos {
   static extractSubtitle(srcPath: string, dstPath: string): NapiResult {
     return native.extractSubtitle(srcPath, dstPath) as NapiResult;
   }
+  static openUrlWithCustomIo(dummyUrl: string, dstPath?: string): NapiResult {
+    return native.openUrlWithCustomIo(dummyUrl, dstPath) as NapiResult;
+  }
+  static feedNetworkData(data: Uint8Array): NapiResult {
+    return native.feedNetworkData(data) as NapiResult;
+  }
+  static stopNetworkStream(): NapiResult { return native.stopNetworkStream() as NapiResult; }
+  static networkStreamStatus(): NapiResult { return native.networkStreamStatus() as NapiResult; }
+  static pushStream(srcPath: string, rtmpUrl: string): NapiResult {
+    return native.pushStream(srcPath, rtmpUrl) as NapiResult;
+  }
+  static pipeProbe(srcPath: string): NapiResult {
+    return native.pipeProbe(srcPath) as NapiResult;
+  }
   static videoStop(): NapiResult { return native.videoStop() as NapiResult; }
   static videoProbe(): NapiResult { return native.videoProbe() as NapiResult; }
   static videoTranscodeStatus(): NapiResult { return native.videoTranscodeStatus() as NapiResult; }

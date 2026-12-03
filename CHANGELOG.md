@@ -2,6 +2,19 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v0.4.1（2026-12-03）
+
+### Added
+
+- RTMP 推流入口 `pushStream(src, rtmpUrl)`：FLV muxer + RTMP，无 TLS。
+- 自定义 AVIO 原型：4 MB 有界 ring、阻塞 read、stop 返回 `AVERROR_EXIT`、seek `ENOSYS`。
+- 测试入口：AVIO 伪网络拉流、RTMP 推流。
+
+### Changed
+
+- 网络协议保留 `file,tcp,udp,http,rtmp`；pipe 未验收，不纳入正式支持。
+- HTTP 实时转码边界继续保留：建议先下载到本地沙盒。
+
 ## v0.4.0（2026-12-03）
 
 ### Added

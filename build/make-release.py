@@ -76,8 +76,8 @@ def sha256_bytes(data):
 
 def build_info(abi, files):
     lines = [
-        f"ffmpeg-{VERSION}-{abi} 0.4.0",
-        "release_notes: v0.4.0 · ProRes/DNxHD/QTRLE decode + GIF/AVI + amix + HTTP boundary",
+        f"ffmpeg-{VERSION}-{abi} 0.4.1",
+        "release_notes: v0.4.1 · RTMP push + custom AVIO ring + no TLS",
         "",
     ]
     for name, data in sorted(files):
