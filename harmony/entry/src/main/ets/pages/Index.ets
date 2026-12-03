@@ -71,6 +71,16 @@ struct Index {
         .enabled(!this.busy)
         .onClick(() => { this.sourceBatch(); })
 
+      Button('ProRes 解码')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.proresTest(); })
+
+      Button('字幕提取')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.subtitleExtractTest(); })
+
         Button('Play（内置样例）')
           .onClick(() => {
             this.onPlay();
@@ -741,6 +751,40 @@ struct Index {
         if (s.state === 3) { this.status = `bad_font 失败 ${s.stage}`; return; }
       }
     } catch (e) { this.status = `bad_font 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async proresTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('prores_test.mov');
+      const dst = `${ctx.filesDir}/prores_out.mp4`;
+      this.status = 'ProRes 解码转码中…';
+      FFmpegOhos.videoTranscode(src, dst, 'mp4', '720p', 1.0, '', '{"speed":1.0,"atempo":1.0}');
+      for (let i = 0; i < 240; i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
+        if (s.state === 2) {
+          this.status = 'ProRes 解码转码完成';
+          if (this.surfaceId.length > 0) {
+            const p = FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
+            this.status += p.ok ? '\n已播放 prores_out' : `\n播放失败: ${p.data}`;
+          }
+          return;
+        }
+        if (s.state === 3) { this.status = `ProRes 解码失败 ${s.stage}`; return; }
+      }
+    } catch (e) { this.status = `ProRes 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async subtitleExtractTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('embedded_subs.mkv');
+      const dst = `${ctx.filesDir}/extracted.srt`;
+      this.status = '内嵌字幕提取中…';
+      const r = FFmpegOhos.extractSubtitle(src, dst);
+      this.status = r.ok ? `字幕提取完成: ${r.data}` : `字幕提取失败: ${r.data}`;
+    } catch (e) { this.status = `字幕提取异常: ${JSON.stringify(e)}`; }
   }
 
   async sourceBatch(): Promise<void> {

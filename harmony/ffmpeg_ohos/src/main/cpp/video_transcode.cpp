@@ -1187,6 +1187,83 @@ std::string VideoTranscodeWarningsJson(const std::string &optionsJson) {
     return BuildWarningsJson(optionsJson);
 }
 
+int ExtractSubtitle(const std::string &srcPath, const std::string &dstPath, std::string *result) {
+    AVFormatContext *in = nullptr, *out = nullptr;
+    AVPacket *pkt = nullptr;
+    int ret = -1;
+    auto finish = [&](const std::string &msg) {
+        if (result) *result = msg;
+        if (pkt) av_packet_free(&pkt);
+        if (out) {
+            if (out->pb) avio_closep(&out->pb);
+            avformat_free_context(out);
+        }
+        if (in) avformat_close_input(&in);
+        return ret;
+    };
+    if (avformat_open_input(&in, srcPath.c_str(), nullptr, nullptr) != 0 ||
+        avformat_find_stream_info(in, nullptr) < 0) {
+        ret = -2;
+        return finish("{\"error\":\"open input failed\"}");
+    }
+    int sidx = av_find_best_stream(in, AVMEDIA_TYPE_SUBTITLE, -1, -1, nullptr, 0);
+    if (sidx < 0) {
+        ret = -3;
+        return finish("{\"error\":\"no subtitle stream\"}");
+    }
+    const char *fmt = nullptr;
+    if (dstPath.size() >= 4 && dstPath.substr(dstPath.size() - 4) == ".ass") fmt = "ass";
+    else if (dstPath.size() >= 4 && dstPath.substr(dstPath.size() - 4) == ".srt") fmt = "srt";
+    if (!fmt) {
+        ret = -4;
+        return finish("{\"error\":\"dst must be .srt or .ass\"}");
+    }
+    if (avformat_alloc_output_context2(&out, nullptr, fmt, dstPath.c_str()) < 0) {
+        ret = -5;
+        return finish("{\"error\":\"alloc output failed\"}");
+    }
+    AVStream *os = avformat_new_stream(out, nullptr);
+    if (!os || avcodec_parameters_copy(os->codecpar, in->streams[sidx]->codecpar) < 0) {
+        ret = -6;
+        return finish("{\"error\":\"copy subtitle codecpar failed\"}");
+    }
+    os->codecpar->codec_tag = 0;
+    os->time_base = in->streams[sidx]->time_base;
+    if (avio_open(&out->pb, dstPath.c_str(), AVIO_FLAG_WRITE) < 0 ||
+        avformat_write_header(out, nullptr) < 0) {
+        ret = -7;
+        return finish("{\"error\":\"open output failed\"}");
+    }
+    pkt = av_packet_alloc();
+    while (av_read_frame(in, pkt) >= 0) {
+        if (pkt->stream_index != sidx) {
+            av_packet_unref(pkt);
+            continue;
+        }
+        av_packet_rescale_ts(pkt, in->streams[sidx]->time_base, os->time_base);
+        pkt->stream_index = os->index;
+        pkt->pos = -1;
+        if (av_interleaved_write_frame(out, pkt) < 0) {
+            ret = -8;
+            return finish("{\"error\":\"subtitle write failed\"}");
+        }
+        av_packet_unref(pkt);
+    }
+    av_write_trailer(out);
+    ret = 0;
+    if (result) {
+        *result = "{\"state\":\"done\",\"stream\":" + std::to_string(sidx) +
+                  ",\"codec\":" + std::to_string((int)in->streams[sidx]->codecpar->codec_id) + "}";
+    }
+    if (pkt) av_packet_free(&pkt);
+    if (out) {
+        if (out->pb) avio_closep(&out->pb);
+        avformat_free_context(out);
+    }
+    if (in) avformat_close_input(&in);
+    return ret;
+}
+
 std::string VideoTranscodeStatusJson() {
     std::lock_guard<std::mutex> lock(gStatusMutex);
     return gStatusJson;

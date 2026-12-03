@@ -38,6 +38,7 @@ export declare class FFmpegOhos {
   static videoTranscode(srcPath: string, dstPath: string, format?: string,
     resolution?: string, volume?: number, imagePath?: string, optionsJson?: string): NapiResult;
   static videoPlay(path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean): NapiResult;
+  static extractSubtitle(srcPath: string, dstPath: string): NapiResult;
   static videoStop(): NapiResult;
   static videoProbe(): NapiResult;
   static videoTranscodeStatus(): NapiResult;

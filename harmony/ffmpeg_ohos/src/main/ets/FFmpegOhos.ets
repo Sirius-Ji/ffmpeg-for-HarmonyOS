@@ -13,6 +13,9 @@ export class FFmpegOhos {
   static videoPlay(path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean): NapiResult {
     return native.videoPlay(path, surfaceId, bufferMode, cropMode) as NapiResult;
   }
+  static extractSubtitle(srcPath: string, dstPath: string): NapiResult {
+    return native.extractSubtitle(srcPath, dstPath) as NapiResult;
+  }
   static videoStop(): NapiResult { return native.videoStop() as NapiResult; }
   static videoProbe(): NapiResult { return native.videoProbe() as NapiResult; }
   static videoTranscodeStatus(): NapiResult { return native.videoTranscodeStatus() as NapiResult; }

@@ -11,5 +11,6 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                    std::string *result);
 std::string VideoTranscodeStatusJson();
 std::string VideoTranscodeWarningsJson(const std::string &optionsJson);
+int ExtractSubtitle(const std::string &srcPath, const std::string &dstPath, std::string *result);
 
 #endif

@@ -367,6 +367,16 @@ napi_value ExtractMediaFn(napi_env env, napi_callback_info info) {
     return MakeResult(env, rc == 0, json);
 }
 
+napi_value ExtractSubtitleFn(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value argv[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    if (argc < 2) return ResultError(env, "extractSubtitle(src,dst): missing args");
+    std::string json;
+    int rc = ExtractSubtitle(GetString(env, argv[0]), GetString(env, argv[1]), &json);
+    return MakeResult(env, rc == 0, json);
+}
+
 napi_value VideoStopFn(napi_env env, napi_callback_info /*info*/) {
     VideoStop();
     return MakeResult(env, true, "{\"state\":\"stopped\"}");
@@ -490,6 +500,7 @@ napi_value Init(napi_env env, napi_value exports) {
         {"extractMedia", nullptr, ExtractMediaFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"imageProbe", nullptr, ImageProbeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoTranscodeStatus", nullptr, VideoTranscodeStatusFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"extractSubtitle", nullptr, ExtractSubtitleFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setVolume", nullptr, SetVolumeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"decoderSetHardware", nullptr, DecoderSetHardwareFn, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
