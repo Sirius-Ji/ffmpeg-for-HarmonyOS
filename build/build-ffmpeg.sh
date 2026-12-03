@@ -114,21 +114,21 @@ build_one() {
     --prefix="$OUT/$abi" \
     --enable-shared --disable-static \
     --disable-programs --disable-doc --disable-avdevice \
-    --disable-network --disable-iconv --disable-autodetect \
+    --enable-network --disable-iconv --disable-autodetect \
     --disable-vulkan \
     --disable-everything \
     --enable-avformat --enable-avcodec --enable-avutil --enable-swresample --enable-avfilter --enable-swscale \
-    --enable-libfreetype --enable-libharfbuzz --enable-libass --enable-filter=drawtext,scale,overlay,format,crop,trim,setpts,hue,colorlevels,colorchannelmixer,colorbalance,colortemperature,atempo,atrim,asetpts,afreqshift,aecho,volume,aformat,aresample,alimiter,rotate,subtitles,ass \
+    --enable-libfreetype --enable-libharfbuzz --enable-libass --enable-filter=drawtext,scale,overlay,format,crop,trim,setpts,hue,colorlevels,colorchannelmixer,colorbalance,colortemperature,atempo,atrim,asetpts,afreqshift,aecho,volume,aformat,aresample,alimiter,rotate,subtitles,ass,palettegen,paletteuse,amix,split \
     --enable-ohcodec \
     --enable-decoder=h264_oh,hevc_oh,h264,hevc,aac,ac3,eac3,alac,ape,dca,flac,mp3,mp3float,opus,pcm_s16le,pcm_s24le,pcm_s32le,wmav2,png,mjpeg,srt,subrip,ass,webvtt,prores,dnxhd,qtrle,movtext \
-    --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,libmp3lame,opus,h264_oh,hevc_oh,srt,ass,webvtt \
+    --enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,libmp3lame,opus,h264_oh,hevc_oh,srt,ass,webvtt,gif \
     --enable-parser=aac,ac3,dca,flac,h264,hevc,mpegaudio,opus,srt,ass,webvtt \
-    --enable-demuxer=mov,matroska,ogg,flac,ape,dsf,wav,mp3,aac,tta,wv,caf,asf,mpegts,flv,image2,srt,ass,webvtt,mxf \
-    --enable-muxer=mp4,mov,ipod,mp3,flac,wav,matroska,adts,ogg,opus,mpegts,flv,srt,ass,webvtt \
+    --enable-demuxer=mov,matroska,ogg,flac,ape,dsf,wav,mp3,aac,tta,wv,caf,asf,mpegts,flv,image2,srt,ass,webvtt,mxf,avi \
+    --enable-muxer=mp4,mov,ipod,mp3,flac,wav,matroska,adts,ogg,opus,mpegts,flv,srt,ass,webvtt,gif,avi \
     --enable-libmp3lame \
     --enable-zlib \
     --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb \
-    --enable-protocol=file \
+    --enable-protocol=file,tcp,udp,http \
     $extra \
     > "$LOGS/configure-$abi.log" 2>&1 || {
       log "configure FAILED ($abi)"; tail -40 "$LOGS/configure-$abi.log"; return 1; }

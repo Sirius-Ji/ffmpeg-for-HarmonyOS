@@ -347,10 +347,9 @@ void OnNewOutputCb(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, void 
         if (ctx->audioActive && audioMs >= 0 && videoMs > audioMs) {
             targetNs += (videoMs - audioMs) * 1000000;
         }
-        OH_AVErrCode rc = OH_VideoDecoder_RenderOutputBufferAtTime(codec, index, targetNs);
-        if (rc != AV_ERR_OK) OH_VideoDecoder_RenderOutputBuffer(codec, index);
+        OH_AVErrCode rc = OH_VideoDecoder_RenderOutputBuffer(codec, index);
+        if (rc != AV_ERR_OK) OH_LOG_WARN(LOG_APP, "[vbuf] RenderOutputBuffer rc=%{public}d", (int)rc);
         // Surface 模式：RenderOutputBuffer 已把 buffer 交给合成器，不能再 Free（双重归还）
-        OH_VideoDecoder_FreeOutputBuffer(codec, index);
         ctx->rendered++;
         ctx->lastOutMs = NowMs();
         if (ctx->rendered == 1) {
@@ -397,11 +396,20 @@ void PlaybackThread(std::string path, uint64_t surfaceId, std::shared_ptr<Playba
         AVPacket *pkt = av_packet_alloc();
         if (!pkt) break;
         bool first = true;
+        int64_t synthPts = 0;
+        AVRational fr = st->avg_frame_rate;
+        if (fr.num <= 0 || fr.den <= 0) fr = AVRational{24, 1};
+        const int64_t synthStepUs = av_rescale_q(1, AVRational{fr.den, fr.num}, AV_TIME_BASE_Q);
         while (av_read_frame(fmt, pkt) >= 0) {
             if (pkt->stream_index == vidx) {
                 RawPkt rp;
                 if (pkt->pts != AV_NOPTS_VALUE) {
                     rp.ptsUs = av_rescale_q(pkt->pts, st->time_base, AV_TIME_BASE_Q);
+                } else if (pkt->dts != AV_NOPTS_VALUE) {
+                    rp.ptsUs = av_rescale_q(pkt->dts, st->time_base, AV_TIME_BASE_Q);
+                } else {
+                    rp.ptsUs = synthPts;
+                    synthPts += synthStepUs > 0 ? synthStepUs : 41667;
                 }
                 rp.data = ToAnnexB(pkt->data, pkt->size, nalLen, csd, first);
                 first = false;
@@ -491,7 +499,7 @@ int VideoPlay(const std::string &path, const std::string &surfaceId, bool buffer
 
         auto audio = std::make_shared<AudioPlayer>();
         bool audioOk = audio->Open(path) == 0;
-        if (!audioOk) OH_LOG_WARN(LOG_APP, "[vbuf] no audio track");
+        if (!audioOk) OH_LOG_WARN(LOG_APP, "[vbuf] no audio track: %{public}s", audio->LastError().c_str());
         if (audioOk) audio->SetVolume(gVolume.load());
 
         auto ctx = std::make_shared<PlaybackCtx>();

@@ -2,6 +2,27 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v0.4.0（2026-12-03）
+
+### Added
+
+- ProRes / DNxHD/DNxHR / QTRLE 解码（仅解码，不含软编）。
+- GIF 导出：palettegen/paletteuse/split + gif muxer；AVI 导出：H.264 + PCM。
+- `extractSubtitle`：MKV/MP4 内嵌字幕提取，不经 libavfilter。
+- PiP 双输入 amix 混流：主视频音频 + PiP 音频，支持 mainVol/pipVol。
+- 极简 HTTP 协议面：file/tcp/udp/http，无 TLS。
+
+### Fixed
+
+- ProRes 10-bit YUV422 转 NV12 走 swscale。
+- AVI 播放：补 avi demuxer；无 PTS 时按 dts/帧率合成。
+- Surface zero-copy 卡首帧：NAPI 默认回退 bufferMode 并打 WARN。
+
+### Known boundaries
+
+- HTTP 实时转码在简单 HTTP 服务上可能因探测/断连出现 `-1094995529`，建议先下载到本地沙盒。
+- 软编专业格式未开放；ProRes/DNxHD 仅解码。
+
 ## v0.3.4（2026-12-02）
 
 ### Changed

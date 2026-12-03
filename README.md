@@ -1,11 +1,11 @@
 # ffmpeg-for-HarmonyOS
 
-> v0.3.4 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
+> v0.4.0 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
 
-> **v0.3.4 · M5.2 单一源构建**
+> **v0.4.0 · M5.2 单一源构建**
 >
-> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.3.4.har`）和 C++ ZIP SDK
-> （`ffmpeg-ohos-sdk-v0.3.4.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
+> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.4.0.har`）和 C++ ZIP SDK
+> （`ffmpeg-ohos-sdk-v0.4.0.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
 > 全量强清重链，HAR 与 ZIP 均来自同一份 `prebuilt/<abi>` 字节。
 > 视频硬解、零拷贝渲染、文字/图片水印、音视频多格式转码均已真机验证。
 > **API 仍可能变更**，欢迎试用、集成、提 Issue 和 PR。
@@ -69,7 +69,7 @@ HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `exter
 > 任一 SONAME 变更视为**破坏性更新**，需升级 major 版本；升级 FFmpeg
 > n10 或 zlib 主版本时必须重新核对整条 NEEDED 链。
 
-## 🚀 v0.3.4 更新亮点
+## 🚀 v0.4.0 更新亮点
 
 - libass 字幕：SRT / ASS / WebVTT，`subtitlePath/fontsDir` + `fontsdir` + `force_style`。
 - VideoPlan 视频链：trim/crop/color、任意坐标水印、图片旋转、2–6s PiP。
@@ -367,8 +367,18 @@ LICENSES/       # 第三方许可证全文
 
 ## 8. 已知限制
 
-- 只支持 **file / fd 输入**；网络流要自己喂自定义 `AVIOContext`。
+- **Surface zero-copy 播放已知限制**：某些鸿蒙设备在 Surface 模式（`RenderOutputBuffer` / `RenderOutputBufferAtTime`）下会卡在首帧。
+  已排除双重 `FreeOutputBuffer`、时间戳归零和 PTS 不连续；本设备实测仍不复现连续画面。
+  因此 `videoPlay()` 默认强制走 `bufferMode=true`（CPU NV12 拷贝 + `FlushBuffer`），并打印
+  `Surface zero-copy playback is unstable on this device, falling back to bufferMode.`；需要零拷贝的场景请等待后续设备验证。
+- 只支持 **file / fd 输入**；v0.4 起额外支持明文 `http://` 输入（无 TLS，见下一条）。
 - 播放器是**单实例**、**无 seek**（大文件只能从头播）、无后台播放；暂停用 `OH_AudioRenderer_Pause`。
+- HTTP 只开启 `file,tcp,udp,http`，**不引入 TLS/SSL**；`https://` 不支持。网络超时/重试仍是后续工作。
+- **HTTP 实时转码已知边界**：部分简单 HTTP 服务（如 `python -m http.server`）在 `avformat_find_stream_info`
+  探测阶段会被读到尾部并断开；实测会出现 `av_read_frame=-1094995529`（`AVERROR_INVALIDDATA`）或 EIO。
+  移动端对网络流实时转码不稳定，建议**先下载到本地沙盒，再走本地转码**；该错误码已记录为已知边界。
+- 视频渲染支持 `videoPlay(path, surfaceId, bufferMode?, cropMode?)`：默认 **FIT 留黑边**，
+  `cropMode=true` 为 **CROP 裁剪铺满**；当前为规避 Surface 卡首帧，NAPI 层强制 `bufferMode=true`。
 - 44.1 kHz 源会重采样到 48 kHz（OHAudio 输出固定），需要位真还原请用 M1 的整文件解码接口。
 - **MP3 编码走 libmp3lame 3.100**（LGPL-2.1，动态库已随包发布），不是 FFmpeg 原生实现。
 - **Opus 编码是 FFmpeg 原生实验性实现**：调用 `avcodec_open2` 前必须设

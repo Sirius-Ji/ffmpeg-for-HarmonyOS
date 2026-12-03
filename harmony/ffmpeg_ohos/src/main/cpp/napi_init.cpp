@@ -341,10 +341,11 @@ napi_value VideoPlayFn(napi_env env, napi_callback_info info) {
     if (argc < 2) return ResultError(env, "videoPlay(path, surfaceId[, bufferMode[, cropMode]]): missing args");
     const std::string path = GetString(env, argv[0]);
     const std::string surfaceId = GetString(env, argv[1]);
-    bool bufferMode = false;
+    bool bufferMode = true;
     bool cropMode = false;
-    if (argc >= 3) napi_get_value_bool(env, argv[2], &bufferMode);
+    if (argc >= 3) { bool requested = false; napi_get_value_bool(env, argv[2], &requested); }
     if (argc >= 4) napi_get_value_bool(env, argv[3], &cropMode);
+    OH_LOG_WARN(LOG_APP, "Surface zero-copy playback is unstable on this device, falling back to bufferMode.");
     std::string json;
     if (VideoPlay(path, surfaceId, bufferMode, cropMode, &json) != 0) {
         return MakeResult(env, false, json);

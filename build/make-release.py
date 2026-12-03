@@ -32,9 +32,9 @@ LIB_RE = re.compile(r"^lib(%s)\.so\.(\d+)$" % "|".join(LIB_NAMES))
 
 COMPONENTS = {
     "decoders": "aac ac3 eac3 alac ape dca flac mp3 mp3float opus pcm_s16le pcm_s24le pcm_s32le wmav2 h264_oh hevc_oh h264 hevc png mjpeg srt subrip ass webvtt prores dnxhd qtrle movtext",
-    "encoders": "aac alac flac libmp3lame opus pcm_s16le pcm_s24le h264_oh hevc_oh srt ass webvtt",
-    "muxers": "mp4 mov ipod mp3 flac wav matroska adts ogg opus mpegts flv srt ass webvtt",
-    "demuxers": "mov matroska ogg flac ape dsf wav mp3 aac tta wv caf asf mpegts flv image2 srt ass webvtt mxf",
+    "encoders": "aac alac flac libmp3lame opus pcm_s16le pcm_s24le h264_oh hevc_oh srt ass webvtt gif",
+    "muxers": "mp4 mov ipod mp3 flac wav matroska adts ogg opus mpegts flv srt ass webvtt gif avi",
+    "demuxers": "mov matroska ogg flac ape dsf wav mp3 aac tta wv caf asf mpegts flv image2 srt ass webvtt mxf avi",
     "bsf": "aac_adtstoasc extract_extradata h264_mp4toannexb",
     "parsers": "aac ac3 dca flac h264 hevc mpegaudio opus srt ass webvtt",
     "notes": "MP3 编码走 libmp3lame（LGPL-2.1）；Opus 编码为 FFmpeg 原生实验性实现，需 strict_std_compliance=EXPERIMENTAL",
@@ -76,8 +76,8 @@ def sha256_bytes(data):
 
 def build_info(abi, files):
     lines = [
-        f"ffmpeg-{VERSION}-{abi} 0.3.4",
-        "release_notes: v0.3.4 · 字幕源时间轴换算 + frame_stats 四层帧数监控",
+        f"ffmpeg-{VERSION}-{abi} 0.4.0",
+        "release_notes: v0.4.0 · ProRes/DNxHD/QTRLE decode + GIF/AVI + amix + HTTP boundary",
         "",
     ]
     for name, data in sorted(files):

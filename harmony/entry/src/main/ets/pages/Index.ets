@@ -28,6 +28,8 @@ struct Index {
   @State resolution: string = '720p';
   @State convertVolume: number = 1.0;
   @State subtitlePath: string = '';
+  @State httpUrl: string = '';
+  @State gifPath: string = '';
   @State fontsDir: string = '';
   private timer: number = -1;
   private videoController: XComponentController = new XComponentController();
@@ -53,6 +55,13 @@ struct Index {
           this.status = `视频 Surface 就绪: ${this.surfaceId}`;
           FFmpegOhos.setVolume(this.volume);
         })
+
+      if (this.gifPath.length > 0) {
+        Image('file://' + this.gifPath)
+          .width(640)
+          .height(360)
+          .objectFit(ImageFit.Contain)
+      }
 
       Row({ space: 8 }) {
         Text('音量').fontSize(13)
@@ -80,6 +89,25 @@ struct Index {
         .fontSize(13)
         .enabled(!this.busy)
         .onClick(() => { this.subtitleExtractTest(); })
+
+      Button('GIF 导出')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.gifTest(); })
+
+      Button('AVI 导出')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.aviTest(); })
+
+      Button('HTTP 转码')
+        .fontSize(13)
+        .enabled(!this.busy)
+        .onClick(() => { this.httpTest(); })
+
+      TextInput({ text: this.httpUrl, placeholder: 'http://host:port/input.mp4' })
+        .fontSize(12)
+        .onChange((v: string) => { this.httpUrl = v; })
 
         Button('Play（内置样例）')
           .onClick(() => {
@@ -654,7 +682,7 @@ struct Index {
         const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
         if (s.state === 2) {
           this.status = `转码完成 ${s.size} bytes，播放 output.mp4`;
-          FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
+          FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
           return;
         }
         if (s.state === 3) {
@@ -753,10 +781,97 @@ struct Index {
     } catch (e) { this.status = `bad_font 异常: ${JSON.stringify(e)}`; }
   }
 
+  async aviTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('avi_src5.mp4');
+      const dst = `${ctx.filesDir}/avi_out.avi`;
+      this.status = 'AVI 导出中…';
+      FFmpegOhos.videoTranscode(src, dst, 'avi', '720p', 1.0, '', '{"speed":1.0,"atempo":1.0}');
+      for (let i = 0; i < 240; i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
+        if (s.state === 2) {
+          if (this.surfaceId.length > 0) {
+            for (let n = 0; n < 3; n++) {
+              const p = FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
+              if (!p.ok) { this.status = `AVI 播放失败: ${p.data}`; break; }
+              this.status = `AVI 循环播放 ${n + 1}/3`;
+              await new Promise<void>((resolve) => setTimeout(resolve, 5200));
+            }
+          }
+          return;
+        }
+        if (s.state === 3) { this.status = `AVI 导出失败 ${s.stage}`; return; }
+      }
+    } catch (e) { this.status = `AVI 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async httpTest(): Promise<void> {
+    if (this.httpUrl.length === 0) { this.httpUrl = 'http://127.0.0.1:8020/prores_test5.mov'; }
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const dst = `${ctx.filesDir}/http_out.mp4`;
+      this.status = 'HTTP 转码中…';
+      FFmpegOhos.videoTranscode(this.httpUrl, dst, 'mp4', '720p', 1.0, '', '{"speed":1.0,"atempo":1.0}');
+      for (let i = 0; i < 600; i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
+          this.status = 'HTTP 转码完成';
+          if (this.surfaceId.length > 0) { const p = FFmpegOhos.videoPlay(dst, this.surfaceId, true, false); this.status += p.ok ? '\n已播放 http_out' : '\n播放失败: ' + p.data; }
+          return;
+        if (s.state === 3) { this.status = `HTTP 转码失败 ${s.stage}`; return; }
+      }
+    } catch (e) { this.status = `HTTP 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async gifTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('prores_test5.mov');
+      const dst = `${ctx.filesDir}/gif_out.gif`;
+      this.status = 'GIF 双通调色板导出中…';
+      FFmpegOhos.videoTranscode(src, dst, 'gif', 'original', 1.0, '', '{}');
+      for (let i = 0; i < 240; i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        const st = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
+        if (st.state === 2) { this.gifPath = dst; this.status = 'GIF 导出完成，循环播放中'; return; }
+        if (st.state === 3) { this.status = `GIF 失败 ${st.stage}`; return; }
+      }
+    } catch (e) { this.status = `GIF 异常: ${JSON.stringify(e)}`; }
+  }
+
+  async amixTest(): Promise<void> {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const src = await this.ensureSample('avi_src5.mp4');
+      const pip = await this.ensureSample('pip_tone.mp4');
+      const dst = `${ctx.filesDir}/amix_out.mp4`;
+      const opts = `{"pipPath":"${pip}","pipEnableStart":0,"pipEnableEnd":5,"mainVol":1.0,"pipVol":1.0,"speed":1.0,"atempo":1.0}`;
+      this.status = 'amix 混流中…';
+      FFmpegOhos.videoTranscode(src, dst, 'mp4', '720p', 1.0, '', opts);
+      for (let i = 0; i < 240; i++) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 500));
+        const st = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
+        if (st.state === 2) {
+          this.status = 'amix 完成';
+          for (let n = 0; n < 3; n++) {
+            const p = FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
+            if (!p.ok) { this.status = `amix 播放失败: ${p.data}`; break; }
+            this.status = `amix 循环播放 ${n + 1}/3`;
+            await new Promise<void>((resolve) => setTimeout(resolve, 5200));
+          }
+          return;
+        }
+        if (st.state === 3) { this.status = `amix 失败 ${st.stage}`; return; }
+      }
+    } catch (e) { this.status = `amix 异常: ${JSON.stringify(e)}`; }
+  }
+
   async proresTest(): Promise<void> {
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
-      const src = await this.ensureSample('prores_test.mov');
+      const src = await this.ensureSample('prores_test5.mov');
       const dst = `${ctx.filesDir}/prores_out.mp4`;
       this.status = 'ProRes 解码转码中…';
       FFmpegOhos.videoTranscode(src, dst, 'mp4', '720p', 1.0, '', '{"speed":1.0,"atempo":1.0}');
@@ -766,8 +881,12 @@ struct Index {
         if (s.state === 2) {
           this.status = 'ProRes 解码转码完成';
           if (this.surfaceId.length > 0) {
-            const p = FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
-            this.status += p.ok ? '\n已播放 prores_out' : `\n播放失败: ${p.data}`;
+            for (let n = 0; n < 4; n++) {
+              const p = FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
+              if (!p.ok) { this.status += `\n播放失败: ${p.data}`; break; }
+              this.status = `ProRes 循环播放 ${n + 1}/4`;
+              await new Promise<void>((resolve) => setTimeout(resolve, 5200));
+            }
           }
           return;
         }
@@ -820,7 +939,7 @@ struct Index {
       this.status = '源时间轴三组完成';
       const first = `${ctx.filesDir}/source_${cases[0].tag}.mp4`;
       if (this.surfaceId.length > 0) {
-        const playR = FFmpegOhos.videoPlay(first, this.surfaceId, false, false);
+        const playR = FFmpegOhos.videoPlay(first, this.surfaceId, true, false);
         this.status += playR.ok ? '\n已播放 source_srt_1x' : `\n播放失败: ${playR.data}`;
       }
     } catch (e) { this.status = `源时间轴异常: ${JSON.stringify(e)}`; }
@@ -948,7 +1067,7 @@ struct Index {
         const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
         if (s.state === 2) {
           this.status = `字幕审计完成 ${s.size} bytes`;
-          FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
+          FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
           return;
         }
         if (s.state === 3) {
@@ -982,7 +1101,7 @@ struct Index {
         const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
         if (s.state === 2) {
           this.status = `旋转验证完成 ${s.size} bytes`;
-          FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
+          FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
           return;
         }
         if (s.state === 3) {
@@ -1017,7 +1136,7 @@ struct Index {
         const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
         if (s.state === 2) {
           this.status = `V0.3 完成 ${s.size} bytes`;
-          FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
+          FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
           return;
         }
         if (s.state === 3) {
@@ -1050,7 +1169,7 @@ struct Index {
         const s = JSON.parse(FFmpegOhos.videoTranscodeStatus().data) as Record<string, number>;
         if (s.state === 2) {
           this.status = `水印完成 ${s.size} bytes`;
-          FFmpegOhos.videoPlay(dst, this.surfaceId, false, false);
+          FFmpegOhos.videoPlay(dst, this.surfaceId, true, false);
           return;
         }
         if (s.state === 3) {

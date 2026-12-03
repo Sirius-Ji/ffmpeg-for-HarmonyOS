@@ -12,6 +12,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <mutex>
+#include <thread>
+#include <chrono>
 #include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -155,6 +157,8 @@ struct VideoPlan {
     double pipEnableEnd = 6.0;
     std::string pipX = "W-w-24";
     std::string pipY = "H-h-24";
+    double mainVol = 1.0;
+    double pipVol = 1.0;
     std::string subtitlePath;
     std::string fontsDir;
     std::string subtitleStyle;
@@ -220,6 +224,12 @@ static VideoPlan ParseVideoPlan(const std::string &j) {
     p.pipEnableEnd = JsonNum(j, "pipEnableEnd", 6.0);
     p.pipX = JsonStr(j, "pipX", p.pipX);
     p.pipY = JsonStr(j, "pipY", p.pipY);
+    p.mainVol = JsonNum(j, "mainVol", 1.0);
+    p.pipVol = JsonNum(j, "pipVol", 1.0);
+    if (p.mainVol < 0.0) p.mainVol = 0.0;
+    if (p.mainVol > 2.0) p.mainVol = 2.0;
+    if (p.pipVol < 0.0) p.pipVol = 0.0;
+    if (p.pipVol > 2.0) p.pipVol = 2.0;
     p.subtitlePath = JsonStr(j, "subtitlePath", "");
     p.fontsDir = JsonStr(j, "fontsDir", JsonStr(j, "fontsdir", ""));
     p.subtitleStyle = JsonStr(j, "subtitleStyle", "");
@@ -711,6 +721,179 @@ private:
     bool ready_ = false;
 };
 
+static bool DecodeAudioToFloat(const std::string &path, std::vector<float> *out) {
+    AVFormatContext *fmt = nullptr;
+    AVCodecContext *dec = nullptr;
+    AVPacket *pkt = nullptr;
+    AVFrame *frame = nullptr;
+    SwrContext *swr = nullptr;
+    bool ok = false;
+    if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) return false;
+    if (avformat_find_stream_info(fmt, nullptr) < 0) return false;
+    int idx = -1;
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) { idx = (int)i; break; }
+    }
+    if (idx < 0) return false;
+    {
+        AVCodecParameters *par = fmt->streams[idx]->codecpar;
+        const AVCodec *codec = avcodec_find_decoder(par->codec_id);
+        if (!codec) return false;
+        dec = avcodec_alloc_context3(codec);
+        if (!dec || avcodec_parameters_to_context(dec, par) < 0 ||
+            avcodec_open2(dec, codec, nullptr) < 0) return false;
+        AVChannelLayout outLayout{};
+        av_channel_layout_default(&outLayout, 2);
+        if (swr_alloc_set_opts2(&swr, &outLayout, AV_SAMPLE_FMT_FLT, 48000,
+                                &dec->ch_layout, dec->sample_fmt, dec->sample_rate,
+                                0, nullptr) < 0 || swr_init(swr) < 0) {
+            av_channel_layout_uninit(&outLayout);
+            return false;
+        }
+        av_channel_layout_uninit(&outLayout);
+        pkt = av_packet_alloc();
+        frame = av_frame_alloc();
+        if (!pkt || !frame) return false;
+        while (av_read_frame(fmt, pkt) >= 0) {
+            if (pkt->stream_index == idx && avcodec_send_packet(dec, pkt) == 0) {
+                while (avcodec_receive_frame(dec, frame) == 0) {
+                    const int maxOut = swr_get_out_samples(swr, frame->nb_samples);
+                    if (maxOut <= 0) { av_frame_unref(frame); continue; }
+                    const size_t base = out->size();
+                    out->resize(base + (size_t)maxOut * 2);
+                    uint8_t *dst[1] = {(uint8_t *)(out->data() + base)};
+                    int got = swr_convert(swr, dst, maxOut,
+                                          (const uint8_t **)frame->extended_data, frame->nb_samples);
+                    if (got < 0) { av_frame_unref(frame); return false; }
+                    out->resize(base + (size_t)got * 2);
+                    av_frame_unref(frame);
+                }
+            }
+            av_packet_unref(pkt);
+        }
+        avcodec_send_packet(dec, nullptr);
+        while (avcodec_receive_frame(dec, frame) == 0) {
+            const int maxOut = swr_get_out_samples(swr, frame->nb_samples);
+            if (maxOut > 0) {
+                const size_t base = out->size();
+                out->resize(base + (size_t)maxOut * 2);
+                uint8_t *dst[1] = {(uint8_t *)(out->data() + base)};
+                int got = swr_convert(swr, dst, maxOut,
+                                      (const uint8_t **)frame->extended_data, frame->nb_samples);
+                if (got < 0) { av_frame_unref(frame); return false; }
+                out->resize(base + (size_t)got * 2);
+            }
+            av_frame_unref(frame);
+        }
+        ok = true;
+    }
+done:
+    if (frame) av_frame_free(&frame);
+    if (pkt) av_packet_free(&pkt);
+    if (swr) swr_free(&swr);
+    if (dec) avcodec_free_context(&dec);
+    if (fmt) avformat_close_input(&fmt);
+    return ok && !out->empty();
+}
+
+class AudioMixGraph {
+public:
+    ~AudioMixGraph() { if (graph_) avfilter_graph_free(&graph_); }
+    bool Init(float mainVol, float pipVol) {
+        graph_ = avfilter_graph_alloc();
+        if (!graph_) return false;
+        const char *args = "sample_rate=48000:sample_fmt=fltp:channel_layout=stereo:time_base=1/48000";
+        if (avfilter_graph_create_filter(&a_, avfilter_get_by_name("abuffer"), "amain", args, nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&b_, avfilter_get_by_name("abuffer"), "apip", args, nullptr, graph_) < 0) return false;
+        if (avfilter_graph_create_filter(&va_, avfilter_get_by_name("volume"), "vmain", nullptr, nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&vb_, avfilter_get_by_name("volume"), "vpip", nullptr, nullptr, graph_) < 0) return false;
+        char ma[32], mb[32];
+        snprintf(ma, sizeof(ma), "volume=%.3f", mainVol);
+        snprintf(mb, sizeof(mb), "volume=%.3f", pipVol);
+        av_opt_set(va_, "volume", ma + 7, 0);
+        av_opt_set(vb_, "volume", mb + 7, 0);
+        if (avfilter_graph_create_filter(&fa_, avfilter_get_by_name("aformat"), "fmain",
+                                         "sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo", nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&fb_, avfilter_get_by_name("aformat"), "fpip",
+                                         "sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo", nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&mix_, avfilter_get_by_name("amix"), "mix",
+                                         "inputs=2:duration=first:dropout_transition=2", nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&lim_, avfilter_get_by_name("alimiter"), "lim",
+                                         "limit=0.95", nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&fmt_, avfilter_get_by_name("aformat"), "aoutfmt",
+                                         "sample_fmts=flt:sample_rates=48000:channel_layouts=stereo", nullptr, graph_) < 0 ||
+            avfilter_graph_create_filter(&sink_, avfilter_get_by_name("abuffersink"), "aout", nullptr, nullptr, graph_) < 0) return false;
+        if (avfilter_link(a_, 0, va_, 0) < 0 || avfilter_link(va_, 0, fa_, 0) < 0 ||
+            avfilter_link(fa_, 0, mix_, 0) < 0 || avfilter_link(b_, 0, vb_, 0) < 0 ||
+            avfilter_link(vb_, 0, fb_, 0) < 0 || avfilter_link(fb_, 0, mix_, 1) < 0 ||
+            avfilter_link(mix_, 0, lim_, 0) < 0 || avfilter_link(lim_, 0, fmt_, 0) < 0 ||
+            avfilter_link(fmt_, 0, sink_, 0) < 0 ||
+            avfilter_graph_config(graph_, nullptr) < 0) return false;
+        ready_ = true;
+        return true;
+    }
+    bool Process(const std::vector<float> &main, const std::vector<float> &pip, std::vector<float> *out) {
+        if (!ready_) return false;
+        const int n = (int)(main.size() / 2);
+        if (n <= 0) return false;
+        int off = 0;
+        while (off < n) {
+            const int chunk = std::min(1024, n - off);
+            if (!feed(a_, main, off, chunk) || !feed(b_, pip, off, chunk)) return false;
+            if (!Drain(out)) return false;
+            off += chunk;
+        }
+        av_buffersrc_add_frame_flags(a_, nullptr, 0);
+        av_buffersrc_add_frame_flags(b_, nullptr, 0);
+        return Drain(out);
+    }
+private:
+    bool feed(AVFilterContext *src, const std::vector<float> &pcm, int off, int n) {
+        AVFrame *f = av_frame_alloc();
+        if (!f) return false;
+        f->format = AV_SAMPLE_FMT_FLTP;
+        f->sample_rate = 48000;
+        av_channel_layout_default(&f->ch_layout, 2);
+        f->nb_samples = n;
+        if (av_frame_get_buffer(f, 0) < 0) { av_frame_free(&f); return false; }
+        float *l = (float *)f->extended_data[0];
+        float *r = (float *)f->extended_data[1];
+        for (int i = 0; i < n; ++i) {
+            const size_t k = (size_t)(off + i) * 2;
+            float a = k < pcm.size() ? pcm[k] : 0.0f;
+            float b = k + 1 < pcm.size() ? pcm[k + 1] : 0.0f;
+            l[i] = a; r[i] = b;
+        }
+        f->pts = off;
+        int ret = av_buffersrc_add_frame_flags(src, f, AV_BUFFERSRC_FLAG_KEEP_REF);
+        av_frame_free(&f);
+        return ret >= 0;
+    }
+    bool Drain(std::vector<float> *out) {
+        AVFrame *f = av_frame_alloc();
+        if (!f) return false;
+        for (;;) {
+            int r = av_buffersink_get_frame(sink_, f);
+            if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) { av_frame_free(&f); return true; }
+            if (r < 0) { av_frame_free(&f); return false; }
+            if (f->format == AV_SAMPLE_FMT_FLT) {
+                const float *p = (const float *)f->data[0];
+                out->insert(out->end(), p, p + (size_t)f->nb_samples * 2);
+            } else if (f->format == AV_SAMPLE_FMT_FLTP) {
+                const float *l = (const float *)f->extended_data[0];
+                const float *r = (const float *)f->extended_data[1];
+                for (int i = 0; i < f->nb_samples; ++i) { out->push_back(l[i]); out->push_back(r[i]); }
+            }
+            av_frame_unref(f);
+        }
+    }
+    AVFilterGraph *graph_ = nullptr;
+    AVFilterContext *a_ = nullptr, *b_ = nullptr, *va_ = nullptr, *vb_ = nullptr;
+    AVFilterContext *fa_ = nullptr, *fb_ = nullptr, *mix_ = nullptr, *lim_ = nullptr;
+    AVFilterContext *fmt_ = nullptr, *sink_ = nullptr;
+    bool ready_ = false;
+};
+
 class PipVideo {
 public:
     ~PipVideo() {
@@ -961,9 +1144,11 @@ public:
         }
 
         char dt[512];
-        snprintf(dt, sizeof(dt), "fontfile=%s:text='%s':x=%s:y=%s:fontsize=48:fontcolor=white",
-                 fontPath.c_str(), EscapeText(text).c_str(), plan.textX.c_str(), plan.textY.c_str());
-        if (!add(&draw_, "drawtext", dt)) return false;
+        if (!text.empty() && !fontPath.empty()) {
+            snprintf(dt, sizeof(dt), "fontfile=%s:text='%s':x=%s:y=%s:fontsize=48:fontcolor=white",
+                     fontPath.c_str(), EscapeText(text).c_str(), plan.textX.c_str(), plan.textY.c_str());
+            if (!add(&draw_, "drawtext", dt)) return false;
+        }
         if (!add(&fmt_, "format", "pix_fmts=nv12")) return false;
         if (avfilter_graph_create_filter(&sink_, avfilter_get_by_name("buffersink"), "out",
                                          nullptr, nullptr, graph_) < 0) return false;
@@ -1061,10 +1246,82 @@ void ScaleToNv12(const AVFrame *src, AVFrame *dst) {
         }
     }
 }
+static int MuxDirectAvi(std::vector<OutPkt> &packets, AVCodecContext *venc,
+                        AVCodecContext *aenc, const std::string &dstPath,
+                        double speed, int64_t *muxedFrames) {
+    AVFormatContext *out = nullptr;
+    if (avformat_alloc_output_context2(&out, nullptr, "avi", dstPath.c_str()) < 0) return -1;
+    AVStream *vst = nullptr, *ast = nullptr;
+    if (venc) {
+        vst = avformat_new_stream(out, nullptr);
+        if (!vst || avcodec_parameters_from_context(vst->codecpar, venc) < 0) return -2;
+        vst->time_base = venc->time_base;
+        vst->codecpar->codec_tag = 0;
+    }
+    if (aenc) {
+        ast = avformat_new_stream(out, nullptr);
+        if (!ast || avcodec_parameters_from_context(ast->codecpar, aenc) < 0) return -3;
+        ast->time_base = aenc->time_base;
+        ast->codecpar->codec_tag = 0;
+    }
+    if (avio_open(&out->pb, dstPath.c_str(), AVIO_FLAG_WRITE) < 0) return -4;
+    int hdr = avformat_write_header(out, nullptr);
+    if (hdr < 0) {
+        char e[AV_ERROR_MAX_STRING_SIZE] = {0};
+        av_strerror(hdr, e, sizeof(e));
+        OH_LOG_ERROR(LOG_APP, "[vtrans] AVI header failed: %{public}s", e);
+        avio_closep(&out->pb);
+        avformat_free_context(out);
+        return -5;
+    }
+    std::sort(packets.begin(), packets.end(),
+              [](const OutPkt &a, const OutPkt &b) { return a.when < b.when; });
+    int64_t lastVideoDts = -1;
+    for (auto &p : packets) {
+        AVStream *st = p.stream == 0 ? vst : ast;
+        if (!st) { av_packet_free(&p.pkt); continue; }
+        av_packet_rescale_ts(p.pkt, p.tb, st->time_base);
+        if (p.stream == 0 && speed > 0.0 && speed != 1.0) {
+            const AVRational sp = av_d2q(speed, 1000);
+            p.pkt->pts = av_rescale_q(p.pkt->pts, AVRational{sp.den, sp.num}, AVRational{1, 1});
+            p.pkt->dts = av_rescale_q(p.pkt->dts, AVRational{sp.den, sp.num}, AVRational{1, 1});
+            p.pkt->duration = av_rescale_q(p.pkt->duration, AVRational{sp.den, sp.num}, AVRational{1, 1});
+        }
+        if (p.stream == 0) {
+            if (p.pkt->dts <= lastVideoDts) p.pkt->dts = lastVideoDts + 1;
+            lastVideoDts = p.pkt->dts;
+        }
+        p.pkt->stream_index = st->index;
+        p.pkt->pos = -1;
+        int wr = av_interleaved_write_frame(out, p.pkt);
+        if (wr < 0) {
+            char e[AV_ERROR_MAX_STRING_SIZE] = {0};
+            av_strerror(wr, e, sizeof(e));
+            OH_LOG_ERROR(LOG_APP, "[vtrans] AVI write failed stream=%{public}d: %{public}s",
+                         p.stream, e);
+            av_packet_free(&p.pkt);
+            av_write_trailer(out);
+            avio_closep(&out->pb);
+            avformat_free_context(out);
+            return -6;
+        }
+        if (p.stream == 0 && muxedFrames) (*muxedFrames)++;
+        av_packet_free(&p.pkt);
+    }
+    packets.clear();
+    av_write_trailer(out);
+    avio_closep(&out->pb);
+    avformat_free_context(out);
+    return 0;
+}
+
 static int MuxTsThenMp4(std::vector<OutPkt> &packets, AVCodecContext *venc,
                         AVCodecContext *aenc, const std::string &dstPath,
                         const std::string &container, double speed,
                         int64_t *muxedFrames) {
+    if (container == "avi") {
+        return MuxDirectAvi(packets, venc, aenc, dstPath, speed, muxedFrames);
+    }
     if (muxedFrames) *muxedFrames = 0;
     const std::string tsPath = dstPath + ".ts";
     AVFormatContext *ts = nullptr;
@@ -1191,6 +1448,164 @@ static int MuxTsThenMp4(std::vector<OutPkt> &packets, AVCodecContext *venc,
     OH_LOG_INFO(LOG_APP, "[vtrans] remux packets=%{public}d", written);
     return written > 0 ? 0 : -7;
 }
+
+int TranscodeGif(const std::string &srcPath, const std::string &dstPath, std::string *result) {
+    AVFormatContext *inFmt = nullptr, *outFmt = nullptr;
+    AVCodecContext *dec = nullptr, *enc = nullptr;
+    AVFilterGraph *graph = nullptr;
+    AVFilterContext *bufSrc = nullptr, *bufSink = nullptr;
+    AVFilterInOut *inputs = nullptr, *outputs = nullptr;
+    AVPacket *pkt = nullptr;
+    AVFrame *frame = nullptr;
+    int ret = -1;
+    auto fail = [&](const char *msg) {
+        OH_LOG_ERROR(LOG_APP, "[gif] %{public}s", msg);
+        if (result) *result = std::string("{\"error\":\"") + msg + "\"}";
+        SetStatus(3, std::string("{\"state\":3,\"stage\":13,\"error\":\"") + msg + "\"}");
+        return ret;
+    };
+    if (avformat_open_input(&inFmt, srcPath.c_str(), nullptr, nullptr) < 0 ||
+        avformat_find_stream_info(inFmt, nullptr) < 0) {
+        ret = -1;
+        fail("open input failed");
+        return ret;
+    }
+    int vidx = av_find_best_stream(inFmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (vidx < 0) { ret = -2; fail("no video stream"); return ret; }
+    {
+        const AVCodec *d = avcodec_find_decoder(inFmt->streams[vidx]->codecpar->codec_id);
+        if (!d) { ret = -3; fail("no decoder"); return ret; }
+        dec = avcodec_alloc_context3(d);
+        if (!dec || avcodec_parameters_to_context(dec, inFmt->streams[vidx]->codecpar) < 0 ||
+            avcodec_open2(dec, d, nullptr) < 0) { ret = -4; fail("open decoder failed"); return ret; }
+        char args[256];
+        snprintf(args, sizeof(args), "video_size=%dx%d:pix_fmt=%d:time_base=%d/%d",
+                 dec->width, dec->height, (int)dec->pix_fmt,
+                 inFmt->streams[vidx]->time_base.num, inFmt->streams[vidx]->time_base.den);
+        graph = avfilter_graph_alloc();
+        if (!graph ||
+            avfilter_graph_create_filter(&bufSrc, avfilter_get_by_name("buffer"), "in", args, nullptr, graph) < 0 ||
+            avfilter_graph_create_filter(&bufSink, avfilter_get_by_name("buffersink"), "out", nullptr, nullptr, graph) < 0) {
+            ret = -5; fail("create gif graph failed"); return ret;
+        }
+        AVFilterContext *scaleCtx = nullptr, *fmtCtx = nullptr, *splitCtx = nullptr;
+        AVFilterContext *pgenCtx = nullptr, *puseCtx = nullptr, *outFmtCtx = nullptr;
+        int setup = 0;
+        if (avfilter_graph_create_filter(&scaleCtx, avfilter_get_by_name("scale"), "scale",
+                                         "640:-1", nullptr, graph) < 0) setup = -1;
+        if (!setup && avfilter_graph_create_filter(&fmtCtx, avfilter_get_by_name("format"), "fmt",
+                                         "pix_fmts=rgb24", nullptr, graph) < 0) setup = -2;
+        if (!setup && avfilter_graph_create_filter(&splitCtx, avfilter_get_by_name("split"), "split",
+                                         "2", nullptr, graph) < 0) setup = -3;
+        if (!setup && avfilter_graph_create_filter(&pgenCtx, avfilter_get_by_name("palettegen"), "pgen",
+                                         "stats_mode=full", nullptr, graph) < 0) setup = -4;
+        if (!setup && avfilter_graph_create_filter(&puseCtx, avfilter_get_by_name("paletteuse"), "puse",
+                                         nullptr, nullptr, graph) < 0) setup = -5;
+        if (!setup && avfilter_graph_create_filter(&outFmtCtx, avfilter_get_by_name("format"), "outfmt",
+                                         "pix_fmts=pal8", nullptr, graph) < 0) setup = -6;
+        if (!setup && avfilter_link(bufSrc, 0, scaleCtx, 0) < 0) setup = -7;
+        if (!setup && avfilter_link(scaleCtx, 0, fmtCtx, 0) < 0) setup = -8;
+        if (!setup && avfilter_link(fmtCtx, 0, splitCtx, 0) < 0) setup = -9;
+        if (!setup && avfilter_link(splitCtx, 0, puseCtx, 0) < 0) setup = -10;
+        if (!setup && avfilter_link(splitCtx, 1, pgenCtx, 0) < 0) setup = -11;
+        if (!setup && avfilter_link(pgenCtx, 0, puseCtx, 1) < 0) setup = -12;
+        if (!setup && avfilter_link(puseCtx, 0, outFmtCtx, 0) < 0) setup = -13;
+        if (!setup && avfilter_link(outFmtCtx, 0, bufSink, 0) < 0) setup = -14;
+        if (setup < 0) {
+            OH_LOG_ERROR(LOG_APP, "[gif] graph setup step failed: %{public}d", setup);
+            ret = -6; fail("palette graph setup failed"); return ret;
+        }
+        int cfg = avfilter_graph_config(graph, nullptr);
+        if (cfg < 0) {
+            char ge[AV_ERROR_MAX_STRING_SIZE] = {0};
+            av_strerror(cfg, ge, sizeof(ge));
+            OH_LOG_ERROR(LOG_APP, "[gif] config failed: %{public}s", ge);
+            ret = cfg; fail("palette graph config failed"); return ret;
+        }
+        const AVCodec *e = avcodec_find_encoder(AV_CODEC_ID_GIF);
+        if (!e) { ret = -7; fail("no gif encoder"); return ret; }
+        enc = avcodec_alloc_context3(e);
+        enc->width = 640;
+        enc->height = dec->height * 640 / (dec->width > 0 ? dec->width : 640) & ~1;
+        if (enc->height <= 0) enc->height = dec->height;
+        enc->time_base = AVRational{1, 24};
+        enc->framerate = AVRational{24, 1};
+        enc->pix_fmt = (AVPixelFormat)av_buffersink_get_format(bufSink);
+        if (enc->pix_fmt == AV_PIX_FMT_NONE) enc->pix_fmt = AV_PIX_FMT_PAL8;
+        if (avcodec_open2(enc, e, nullptr) < 0 ||
+            avformat_alloc_output_context2(&outFmt, nullptr, "gif", dstPath.c_str()) < 0) {
+            ret = -8; fail("open gif encoder/output failed"); return ret;
+        }
+        AVStream *st = avformat_new_stream(outFmt, nullptr);
+        avcodec_parameters_from_context(st->codecpar, enc);
+        st->time_base = enc->time_base;
+        if (avio_open(&outFmt->pb, dstPath.c_str(), AVIO_FLAG_WRITE) < 0 ||
+            avformat_write_header(outFmt, nullptr) < 0) {
+            ret = -9; fail("write gif header failed"); return ret;
+        }
+        pkt = av_packet_alloc();
+        frame = av_frame_alloc();
+        if (!pkt || !frame) { ret = -10; fail("alloc gif packet failed"); return ret; }
+        int64_t lastPts = 0;
+        auto drain = [&]() -> bool {
+            for (;;) {
+                int r = av_buffersink_get_frame(bufSink, frame);
+                if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return true;
+                if (r < 0) return false;
+                frame->pts = lastPts++;
+                if (avcodec_send_frame(enc, frame) < 0) { av_frame_unref(frame); return false; }
+                for (;;) {
+                    int er = avcodec_receive_packet(enc, pkt);
+                    if (er == AVERROR(EAGAIN) || er == AVERROR_EOF) break;
+                    if (er < 0) { av_frame_unref(frame); return false; }
+                    pkt->stream_index = st->index;
+                    av_packet_rescale_ts(pkt, enc->time_base, st->time_base);
+                    pkt->pos = -1;
+                    if (av_interleaved_write_frame(outFmt, pkt) < 0) { av_frame_unref(frame); return false; }
+                    av_packet_unref(pkt);
+                }
+                av_frame_unref(frame);
+            }
+        };
+        while (av_read_frame(inFmt, pkt) >= 0) {
+            if (pkt->stream_index == vidx) {
+                if (avcodec_send_packet(dec, pkt) == 0) {
+                    while (avcodec_receive_frame(dec, frame) == 0) {
+                        if (av_buffersrc_add_frame_flags(bufSrc, frame, 0) < 0 ||
+                            !drain()) { av_packet_unref(pkt); ret = -11; fail("gif filter failed"); return ret; }
+                        av_frame_unref(frame);
+                    }
+                }
+            }
+            av_packet_unref(pkt);
+        }
+        avcodec_send_packet(dec, nullptr);
+        while (avcodec_receive_frame(dec, frame) == 0) {
+            if (av_buffersrc_add_frame_flags(bufSrc, frame, 0) < 0 || !drain()) {
+                ret = -12; fail("gif drain failed"); return ret;
+            }
+            av_frame_unref(frame);
+        }
+        if (av_buffersrc_add_frame_flags(bufSrc, nullptr, 0) < 0 || !drain()) {
+            ret = -13; fail("gif eos failed"); return ret;
+        }
+        av_write_trailer(outFmt);
+        if (result) *result = "{\"state\":\"done\",\"format\":\"gif\"}";
+        SetStatus(2, "{\"state\":2}");
+        ret = 0;
+    }
+done:
+    if (frame) av_frame_free(&frame);
+    if (pkt) av_packet_free(&pkt);
+    if (inputs) avfilter_inout_free(&inputs);
+    if (outputs) avfilter_inout_free(&outputs);
+    if (graph) avfilter_graph_free(&graph);
+    if (enc) avcodec_free_context(&enc);
+    if (dec) avcodec_free_context(&dec);
+    if (outFmt) { if (outFmt->pb) avio_closep(&outFmt->pb); avformat_free_context(outFmt); }
+    if (inFmt) avformat_close_input(&inFmt);
+    return ret;
+}
 }  // namespace
 
 std::string VideoTranscodeWarningsJson(const std::string &optionsJson) {
@@ -1292,6 +1707,11 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
                    const std::string &format, const std::string &resolution,
                    float volume, const std::string &imagePath, const std::string &optionsJson,
                    std::string *result) {
+    static bool networkInit = false;
+    if (!networkInit) {
+        avformat_network_init();
+        networkInit = true;
+    }
     SetStatus(1, "{\"state\":1}");
     OH_LOG_INFO(LOG_APP, "[M4.6_BUILD_VER] Native Res=%{public}s scale_enabled=1", resolution.c_str());
     const bool watermark = format.rfind("watermark|", 0) == 0;
@@ -1335,7 +1755,13 @@ int VideoTranscode(const std::string &srcPath, const std::string &dstPath,
     const std::string realFormat = watermark ? "mp4" : format;
     const bool hevc = (realFormat == "hevc" || realFormat == "h265");
     const bool flv = (realFormat == "flv");
-    const std::string container = (realFormat == "mkv") ? "matroska" : (flv ? "flv" : "mp4");
+    const bool avi = (realFormat == "avi");
+    const bool networkInput = srcPath.find("://") != std::string::npos;
+    const std::string container = (realFormat == "mkv") ? "matroska"
+        : (flv ? "flv" : (avi ? "avi" : "mp4"));
+    if (realFormat == "gif") {
+        return TranscodeGif(srcPath, dstPath, result);
+    }
     VideoPlan plan = ParseVideoPlan(optionsJson);
     OH_LOG_INFO(LOG_APP, "[plan] json=%{public}s trim=%{public}d [%.3f,%.3f] crop=%{public}d %{public}dx%{public}d color=%{public}d b=%.2f c=%.2f s=%.2f temp=%{public}d rotate=%{public}d speed=%.2f atempo=%.2f",
                 optionsJson.c_str(), plan.trim ? 1 : 0, plan.trimStart, plan.trimEnd,
@@ -1370,10 +1796,22 @@ int64_t encodedFrames = 0, muxedFrames = 0;
     }
 
     try {
-        if (avformat_open_input(&in, srcPath.c_str(), nullptr, nullptr) != 0) failed = 1;
+        AVDictionary *inputOpts = nullptr;
+    av_dict_set(&inputOpts, "timeout", "5000000", 0);
+    av_dict_set(&inputOpts, "rw_timeout", "5000000", 0);
+    av_dict_set(&inputOpts, "seekable", "0", 0);
+    av_dict_set(&inputOpts, "probesize", "32768", 0);
+    av_dict_set(&inputOpts, "analyzeduration", "0", 0);
+    if (avformat_open_input(&in, srcPath.c_str(), nullptr, &inputOpts) != 0) {
+        char err[AV_ERROR_MAX_STRING_SIZE] = {0};
+        av_strerror(AVERROR(EIO), err, sizeof(err));
+        OH_LOG_ERROR(LOG_APP, "[vtrans] open input failed: %{public}s", srcPath.c_str());
+        failed = 1;
+    }
+    av_dict_free(&inputOpts);
         if (!failed && avformat_find_stream_info(in, nullptr) < 0) failed = 2;
         int vidx = failed ? -1 : av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-        int aidx = failed ? -1 : av_find_best_stream(in, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+        int aidx = (failed || networkInput) ? -1 : av_find_best_stream(in, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
 
         // ---- audio ----
         if (!failed && aidx >= 0) {
@@ -1431,12 +1869,28 @@ int64_t encodedFrames = 0, muxedFrames = 0;
                         OH_LOG_ERROR(LOG_APP, "[audio] filter graph init failed, fallback");
                     }
                 }
-                const AVCodec *ae = avcodec_find_encoder(AV_CODEC_ID_AAC);
+                if (!plan.pipPath.empty()) {
+                    std::vector<float> pipPcm;
+                    if (DecodeAudioToFloat(plan.pipPath, &pipPcm)) {
+                        AudioMixGraph mix;
+                        if (mix.Init((float)plan.mainVol, (float)plan.pipVol)) {
+                            std::vector<float> mixed;
+                            if (mix.Process(pcm, pipPcm, &mixed) && !mixed.empty()) {
+                                pcm.swap(mixed);
+                                pcmGain = 1.0f;
+                            }
+                        }
+                    } else {
+                        OH_LOG_WARN(LOG_APP, "[amix] pip has no decodable audio: %{public}s", plan.pipPath.c_str());
+                    }
+                }
+                const bool pcmAudio = (container == "avi");
+                const AVCodec *ae = avcodec_find_encoder(pcmAudio ? AV_CODEC_ID_PCM_S16LE : AV_CODEC_ID_AAC);
                 aenc = avcodec_alloc_context3(ae);
                 aenc->sample_rate = 48000;
                 av_channel_layout_default(&aenc->ch_layout, 2);
-                aenc->sample_fmt = AV_SAMPLE_FMT_FLTP;
-                aenc->bit_rate = 128000;
+                aenc->sample_fmt = pcmAudio ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_FLTP;
+                aenc->bit_rate = pcmAudio ? 0 : 128000;
                 aenc->time_base = AVRational{1, 48000};
                 if (!ae || avcodec_open2(aenc, ae, nullptr) < 0) failed = 10;
             }
@@ -1456,17 +1910,34 @@ int64_t encodedFrames = 0, muxedFrames = 0;
                 while (pos < total) {
                     av_frame_make_writable(af);
                     const int n = std::min<int64_t>(fs, total - pos);
-                    float *l = (float *)af->extended_data[0];
-                    float *r = (float *)af->extended_data[1];
-                    for (int i = 0; i < n; ++i) {
-                        float lv = pcm[(size_t)(pos + i) * 2] * pcmGain;
-                        float rv = pcm[(size_t)(pos + i) * 2 + 1] * pcmGain;
-                        l[i] = lv > 1.0f ? 1.0f : (lv < -1.0f ? -1.0f : lv);
-                        r[i] = rv > 1.0f ? 1.0f : (rv < -1.0f ? -1.0f : rv);
+                    if (aenc->sample_fmt == AV_SAMPLE_FMT_S16) {
+                        int16_t *dst = (int16_t *)af->data[0];
+                        for (int i = 0; i < fs; ++i) {
+                            if (i < n) {
+                                float lv = pcm[(size_t)(pos + i) * 2] * pcmGain;
+                                float rv = pcm[(size_t)(pos + i) * 2 + 1] * pcmGain;
+                                lv = lv > 1.0f ? 1.0f : (lv < -1.0f ? -1.0f : lv);
+                                rv = rv > 1.0f ? 1.0f : (rv < -1.0f ? -1.0f : rv);
+                                dst[i * 2] = (int16_t)(lv * 32767.0f);
+                                dst[i * 2 + 1] = (int16_t)(rv * 32767.0f);
+                            } else {
+                                dst[i * 2] = 0;
+                                dst[i * 2 + 1] = 0;
+                            }
+                        }
+                    } else {
+                        float *l = (float *)af->extended_data[0];
+                        float *r = (float *)af->extended_data[1];
+                        for (int i = 0; i < n; ++i) {
+                            float lv = pcm[(size_t)(pos + i) * 2] * pcmGain;
+                            float rv = pcm[(size_t)(pos + i) * 2 + 1] * pcmGain;
+                            l[i] = lv > 1.0f ? 1.0f : (lv < -1.0f ? -1.0f : lv);
+                            r[i] = rv > 1.0f ? 1.0f : (rv < -1.0f ? -1.0f : rv);
+                        }
+                        if (n < fs)
+                            for (int ch = 0; ch < 2; ++ch)
+                                memset(af->extended_data[ch] + n, 0, (fs - n) * sizeof(float));
                     }
-                    if (n < fs)
-                        for (int ch = 0; ch < 2; ++ch)
-                            memset(af->extended_data[ch] + n, 0, (fs - n) * sizeof(float));
                     af->pts = pos;
                     af->nb_samples = fs;
                     if (avcodec_send_frame(aenc, af) == 0) {
@@ -1491,10 +1962,22 @@ int64_t encodedFrames = 0, muxedFrames = 0;
         // ---- video ----
         if (!failed && vidx >= 0) {
             OH_LOG_INFO(LOG_APP, "[vtrans] stage=3 video decode/encode");
-            if (av_seek_frame(in, -1, 0, AVSEEK_FLAG_BACKWARD) < 0) {
+            if (networkInput) {
+                // find_stream_info 可能把网络流读到尾部；重新 open 后直接顺序读，不再探测。
+                avformat_close_input(&in);
+                AVDictionary *netOpts = nullptr;
+                av_dict_set(&netOpts, "timeout", "5000000", 0);
+                av_dict_set(&netOpts, "rw_timeout", "5000000", 0);
+                if (avformat_open_input(&in, srcPath.c_str(), nullptr, &netOpts) < 0) {
+                    av_dict_free(&netOpts);
+                    failed = 1;
+                } else {
+                    av_dict_free(&netOpts);
+                    vidx = av_find_best_stream(in, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+                }
+            } else if (av_seek_frame(in, -1, 0, AVSEEK_FLAG_BACKWARD) < 0) {
                 OH_LOG_WARN(LOG_APP, "[vtrans] seek back failed");
-            }
-            avformat_flush(in);
+            }            if (!failed && !networkInput) avformat_flush(in);
             AVCodecParameters *par = in->streams[vidx]->codecpar;
             const int inW = par->width & ~1;
             const int inH = par->height & ~1;
@@ -1526,6 +2009,7 @@ int64_t encodedFrames = 0, muxedFrames = 0;
                 venc->bit_rate = (outW >= 1920) ? 8000000 : 4000000;
                 venc->gop_size = 48;
                 venc->max_b_frames = 0;
+                if (container == "avi") venc->flags &= ~AV_CODEC_FLAG_GLOBAL_HEADER;
                 AVDictionary *opts = nullptr;
                 av_dict_set(&opts, "allow_sw", "1", 0);
                 int er = avcodec_open2(venc, e, &opts);
@@ -1636,7 +2120,13 @@ int64_t encodedFrames = 0, muxedFrames = 0;
                     vpackets++;
                     av_packet_unref(pkt);
                 };
-                while (!failed && av_read_frame(in, pkt) >= 0) {
+                while (!failed) {
+                    int rr = av_read_frame(in, pkt);
+                    if (rr == AVERROR(EAGAIN)) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                        continue;
+                    }
+                    if (rr < 0) break;
                     if (pkt->stream_index != vidx) { av_packet_unref(pkt); continue; }
                     if (avcodec_send_packet(vdec, pkt) == 0) {
                         while (avcodec_receive_frame(vdec, frame) == 0) {
