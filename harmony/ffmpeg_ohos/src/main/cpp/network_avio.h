@@ -8,7 +8,7 @@
 namespace network_avio {
 
 int Start(const std::string &dummyUrl, const std::string &dstPath);
-int Feed(const uint8_t *data, size_t size);
+int Feed(const uint8_t *data, size_t size, size_t *accepted, bool *full);
 int Stop();
 std::string StatusJson();
 

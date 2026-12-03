@@ -1,14 +1,14 @@
 # ffmpeg-for-HarmonyOS
 
-> v1.0.1 保留 x86_64 编译产物与符号校验；2026-12-03 已在 HarmonyOS 6.0/API20 x86_64 模拟器实测，探针/音频转码/字幕提取/GIF 通过，但 `h264_ohcodec` 视频编码器 open 失败（`failed=5`），x86 视频转码未通过。
+> v1.0.2 保留 x86_64 编译产物与符号校验；2026-12-03 已在 HarmonyOS 6.0/API20 x86_64 模拟器实测，探针/音频转码/字幕提取/GIF 通过，但 `h264_ohcodec` 视频编码器 open 失败（`failed=5`），x86 视频转码未通过。
 
-> **v1.0.0 · M5.2 单一源构建**
+> **v1.0.2 · M5.2 单一源构建**
 >
-> 同时提供 ArkTS HAR（`ffmpeg_ohos-v1.0.1.har`）和 C++ ZIP SDK
-> （`ffmpeg-ohos-sdk-v1.0.1.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
+> 同时提供 ArkTS HAR（`ffmpeg_ohos-v1.0.2.har`）和 C++ ZIP SDK
+> （`ffmpeg-ohos-sdk-v1.0.2.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
 > 全量强清重链，HAR 与 ZIP 均来自同一份 `prebuilt/<abi>` 字节。
 > 视频硬解、零拷贝渲染、文字/图片水印、音视频多格式转码均已真机验证。
-> **API 仍可能变更**，欢迎试用、集成、提 Issue 和 PR。
+> **1.x 兼容承诺**：ArkTS 公共 API（`FFmpegOhos` 的静态方法 + 导出类型）在 1.x 周期内保持向后兼容；废弃项将先标记 `@deprecated` 并保留至少一个 minor 周期；破坏性变更将升至 2.0。底层 SONAME 维持 `.so.63` 等不变。
 
 ## Quick Start（HAR）
 

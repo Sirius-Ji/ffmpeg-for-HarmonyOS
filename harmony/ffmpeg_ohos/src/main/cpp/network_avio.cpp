@@ -27,7 +27,7 @@ class RingBuffer {
 public:
     explicit RingBuffer(size_t capacity) : buf_(capacity) {}
 
-    bool Append(const uint8_t *data, size_t size) {
+    bool Append(const uint8_t *data, size_t size, bool *wasFull) {
         if (size == 0) { SetEof(); return true; }
         size_t off = 0;
         std::unique_lock<std::mutex> lock(mu_);
@@ -37,7 +37,7 @@ public:
                 return stop_ || size_ < buf_.size();
             });
             if (stop_) return false;
-            if (size_ == buf_.size()) continue;
+            if (size_ == buf_.size()) { if (wasFull) *wasFull = true; continue; }
             const size_t space = buf_.size() - size_;
             const size_t n = std::min(space, size - off);
             const size_t tail = (head_ + size_) % buf_.size();
@@ -262,15 +262,18 @@ int Start(const std::string &dummyUrl, const std::string &dstPath) {
     return 0;
 }
 
-int Feed(const uint8_t *data, size_t size) {
+int Feed(const uint8_t *data, size_t size, size_t *accepted, bool *full) {
     std::shared_ptr<Session> s;
     {
         std::lock_guard<std::mutex> lock(gMu);
         s = gSession;
     }
     if (!s) return -1;
-    if (!s->ring->Append(data, size)) return -2;
+    bool wasFull = false;
+    if (!s->ring->Append(data, size, &wasFull)) return -2;
     s->fedBytes.fetch_add((int64_t)size);
+    if (accepted) *accepted = size;
+    if (full) *full = wasFull;
     return 0;
 }
 

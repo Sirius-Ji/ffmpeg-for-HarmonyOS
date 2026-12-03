@@ -5,6 +5,17 @@ export interface NapiResult {
   warnings?: string[];
 }
 
+export interface ExtractSubtitleOptions {
+  trackIndex?: number;
+  format?: 'srt' | 'ass';
+}
+
+export interface FeedResult {
+  ok: boolean;
+  accepted: number;
+  full: boolean;
+}
+
 export interface TranscodeOptions {
   trimStart?: number;
   trimEnd?: number;
@@ -58,13 +69,14 @@ declare const native: {
   transcodeByPath: (srcPath: string, dstPath: string, format: string, bitrateKbps?: number) => NapiResult;
   // M3.0 探针：查系统硬解对 AAC/MP3/FLAC 的能力
   hardwareProbe: () => NapiResult;
+  capabilityReport: () => NapiResult;
   // M4.0 探针：查系统硬解对 H.264/H.265 的能力、最大分辨率与可创建性
   videoProbe: () => NapiResult;
   // M4.1：把本地 H.264 mp4 解到 XComponent 的 surface（surfaceId 来自 XComponentController）
   videoPlay: (path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean) => NapiResult;
   extractSubtitle: (srcPath: string, dstPath: string, optionsJson?: string) => NapiResult;
   openUrlWithCustomIo: (dummyUrl: string, dstPath?: string) => NapiResult;
-  feedNetworkData: (data: Uint8Array) => NapiResult;
+  feedNetworkData: (data: Uint8Array) => FeedResult;
   stopNetworkStream: () => NapiResult;
   networkStreamStatus: () => NapiResult;
   pushStream: (srcPath: string, rtmpUrl: string) => NapiResult;

@@ -5,6 +5,17 @@ export interface NapiResult {
   data: string;
 }
 
+export interface ExtractSubtitleOptions {
+  trackIndex?: number;
+  format?: 'srt' | 'ass';
+}
+
+export interface FeedResult {
+  ok: boolean;
+  accepted: number;
+  full: boolean;
+}
+
 export class FFmpegOhos {
   static videoTranscode(srcPath: string, dstPath: string, format?: string,
     resolution?: string, volume?: number, imagePath?: string, optionsJson?: string): NapiResult {
@@ -13,14 +24,14 @@ export class FFmpegOhos {
   static videoPlay(path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean): NapiResult {
     return native.videoPlay(path, surfaceId, bufferMode, cropMode) as NapiResult;
   }
-  static extractSubtitle(srcPath: string, dstPath: string, optionsJson?: string): NapiResult {
-    return native.extractSubtitle(srcPath, dstPath, optionsJson) as NapiResult;
+  static extractSubtitle(srcPath: string, dstPath: string, options?: ExtractSubtitleOptions): NapiResult {
+    return native.extractSubtitle(srcPath, dstPath, options === undefined ? undefined : JSON.stringify(options)) as NapiResult;
   }
   static openUrlWithCustomIo(dummyUrl: string, dstPath?: string): NapiResult {
     return native.openUrlWithCustomIo(dummyUrl, dstPath) as NapiResult;
   }
-  static feedNetworkData(data: Uint8Array): NapiResult {
-    return native.feedNetworkData(data) as NapiResult;
+  static feedNetworkData(data: Uint8Array): FeedResult {
+    return native.feedNetworkData(data) as FeedResult;
   }
   static stopNetworkStream(): NapiResult { return native.stopNetworkStream() as NapiResult; }
   static networkStreamStatus(): NapiResult { return native.networkStreamStatus() as NapiResult; }
@@ -59,4 +70,5 @@ export class FFmpegOhos {
     return native.transcodeByPath(srcPath, dstPath, format, bitrateKbps) as NapiResult;
   }
   static hardwareProbe(): NapiResult { return native.hardwareProbe() as NapiResult; }
+  static capabilityReport(): NapiResult { return native.capabilityReport() as NapiResult; }
 }

@@ -4,6 +4,17 @@ export interface NapiResult {
   warnings?: string[];
 }
 
+export interface ExtractSubtitleOptions {
+  trackIndex?: number;
+  format?: 'srt' | 'ass';
+}
+
+export interface FeedResult {
+  ok: boolean;
+  accepted: number;
+  full: boolean;
+}
+
 /** Flat JSON options accepted by videoTranscode's 7th argument. */
 export interface TranscodeOptions {
   trimStart?: number;
@@ -39,9 +50,9 @@ export declare class FFmpegOhos {
   static videoTranscode(srcPath: string, dstPath: string, format?: string,
     resolution?: string, volume?: number, imagePath?: string, optionsJson?: string): NapiResult;
   static videoPlay(path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean): NapiResult;
-  static extractSubtitle(srcPath: string, dstPath: string, optionsJson?: string): NapiResult;
+  static extractSubtitle(srcPath: string, dstPath: string, options?: ExtractSubtitleOptions): NapiResult;
   static openUrlWithCustomIo(dummyUrl: string, dstPath?: string): NapiResult;
-  static feedNetworkData(data: Uint8Array): NapiResult;
+  static feedNetworkData(data: Uint8Array): FeedResult;
   static stopNetworkStream(): NapiResult;
   static networkStreamStatus(): NapiResult;
   static pushStream(srcPath: string, rtmpUrl: string): NapiResult;
@@ -68,4 +79,5 @@ export declare class FFmpegOhos {
   static transcodeTo(srcFd: number, dstFd: number, format: string, bitrateKbps?: number): NapiResult;
   static transcodeByPath(srcPath: string, dstPath: string, format: string, bitrateKbps?: number): NapiResult;
   static hardwareProbe(): NapiResult;
+  static capabilityReport(): NapiResult;
 }

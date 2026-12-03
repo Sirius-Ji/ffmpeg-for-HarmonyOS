@@ -901,7 +901,7 @@ struct Index {
         const n = fs.readSync(file.fd, buf);
         if (n <= 0) break;
         const r = FFmpegOhos.feedNetworkData(new Uint8Array(buf.slice(0, n)));
-        if (!r.ok) { this.status = `AVIO feed 失败: ${r.data}`; break; }
+        if (!r.ok) { this.status = `AVIO feed 失败: accepted=${r.accepted} full=${r.full}`; break; }
         total += n;
       }
       fs.closeSync(file);

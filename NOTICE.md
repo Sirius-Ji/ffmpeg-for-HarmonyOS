@@ -1,6 +1,6 @@
 # NOTICE
 
-ffmpeg-for-HarmonyOS v1.0.1 is distributed under the **GNU Lesser General
+ffmpeg-for-HarmonyOS v1.0.2 is distributed under the **GNU Lesser General
 Public License v2.1 or later (LGPL-2.1-or-later)**.
 
 ## Shipped shared libraries (8)
@@ -24,16 +24,16 @@ NDK C++ runtime matching its own toolchain.
 - **FreeType 2.13.2** — FTL (FreeType License), `LICENSES/FreeType-FTL.txt`
 - **HarfBuzz 8.3.0** — MIT, `LICENSES/HarfBuzz-MIT.txt`
 - **libass 0.17.3** — ISC, `LICENSES/libass-ISC.txt`
-- **FriBidi 1.0.16** — LGPL-2.1-or-later, `LICENSES/FriBidi-LGPL-2.1.txt`
+- **FriBidi 1.0.26** — LGPL-2.1-or-later, `LICENSES/FriBidi-LGPL-2.1.txt`
 - **fontconfig 2.14.2** — MIT-style, `LICENSES/fontconfig-MIT.txt`
 - **Expat 2.7.1** — MIT, `LICENSES/expat-MIT.txt`
 - **libunibreak 6.1** — zlib-style, `LICENSES/libunibreak-zlib.txt`
 
 These are linked into `libavfilter.so.12` for `drawtext` and `subtitles`.
 
-## FFmpeg build configuration (v1.0.1)
+## FFmpeg build configuration (v1.0.2)
 
-以下是生成 v1.0.1 产物的完整组件开关（与 `build/build-ffmpeg.sh` 一致）：
+以下是生成 v1.0.2 产物的完整组件开关（与 `build/build-ffmpeg.sh` 一致）：
 
 ```text
 --enable-network

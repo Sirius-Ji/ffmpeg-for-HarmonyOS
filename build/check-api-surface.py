@@ -15,7 +15,7 @@ required = [
     "videoPlay", "videoTranscode", "videoTranscodeStatus",
     "extractSubtitle", "openUrlWithCustomIo", "feedNetworkData",
     "stopNetworkStream", "networkStreamStatus", "pushStream",
-    "stopPush", "pushStatus",
+    "stopPush", "pushStatus", "capabilityReport",
 ]
 
 def read(path):
@@ -36,6 +36,15 @@ for path in DTS:
     text = read(path)
     if "warnings?: string[]" not in text:
         missing.append(f"{os.path.relpath(path, ROOT)} missing NapiResult.warnings?: string[]")
+    if "interface ExtractSubtitleOptions" not in text:
+        missing.append(f"{os.path.relpath(path, ROOT)} missing ExtractSubtitleOptions")
+    if "interface FeedResult" not in text:
+        missing.append(f"{os.path.relpath(path, ROOT)} missing FeedResult")
+
+ets = read(ETS)
+for symbol in ("ExtractSubtitleOptions", "FeedResult", "capabilityReport"):
+    if symbol not in ets:
+        missing.append(f"FFmpegOhos.ets missing {symbol}")
 
 if missing:
     print("API surface check FAILED:")

@@ -2,6 +2,24 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v1.0.2（2026-12-03）
+
+### Fixed
+
+- `feedNetworkData` 统一返回 `{ accepted, full }`，修复文档承诺与二进制键名不一致。
+- `extractSubtitle` 改为强类型 `ExtractSubtitleOptions`，支持 `trackIndex` 与 `srt|ass`。
+- 新增 `capabilityReport()`，返回设备可用编码器列表。
+- 无可用视频编码器时返回结构化错误 `no_available_video_encoder`，不再只抛 `failed=5`。
+
+### Compatibility
+
+- 撤销 v0.4.0 移除旧 `videoTranscode` 的计划，为兼容 0.x 接入方保留该 API。
+- 承诺 1.x ArkTS 公共 API 向后兼容；废弃先标 `@deprecated` 并保留至少一个 minor。
+
+### Notes
+
+- 不重写已发布历史；不新增 HLS/RTSP/TLS/专业软编。
+
 ## v1.0.1（2026-12-03）
 
 ### Documentation

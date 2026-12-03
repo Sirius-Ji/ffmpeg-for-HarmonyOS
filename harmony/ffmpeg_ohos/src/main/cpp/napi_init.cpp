@@ -166,6 +166,21 @@ AudioPlayer *EnsurePlayer() {
 
 // player* 统一返回 { ok: boolean, data: string }。
 // 不要用"JSON 里有没有 error 字段"来判断成败——StatusJson 永远带 error:""。
+napi_value MakeFeedResult(napi_env env, bool ok, int64_t accepted, bool full) {
+    napi_value obj = nullptr;
+    napi_create_object(env, &obj);
+    napi_value okVal = nullptr;
+    napi_get_boolean(env, ok, &okVal);
+    napi_set_named_property(env, obj, "ok", okVal);
+    napi_value acceptedVal = nullptr;
+    napi_create_int64(env, accepted, &acceptedVal);
+    napi_set_named_property(env, obj, "accepted", acceptedVal);
+    napi_value fullVal = nullptr;
+    napi_get_boolean(env, full, &fullVal);
+    napi_set_named_property(env, obj, "full", fullVal);
+    return obj;
+}
+
 napi_value MakeResult(napi_env env, bool ok, const std::string &payload) {
     napi_value obj = nullptr;
     napi_create_object(env, &obj);
@@ -416,9 +431,11 @@ napi_value FeedNetworkDataFn(napi_env env, napi_callback_info info) {
         (data == nullptr && length > 0)) {
         return ResultError(env, "feedNetworkData: not a typed array");
     }
-    int rc = network_avio::Feed(static_cast<const uint8_t *>(data), length);
-    if (rc != 0) return ResultError(env, "feedNetworkData: ring full/stopped");
-    return MakeResult(env, true, network_avio::StatusJson());
+    size_t accepted = 0;
+    bool full = false;
+    int rc = network_avio::Feed(static_cast<const uint8_t *>(data), length, &accepted, &full);
+    if (rc != 0) return MakeFeedResult(env, false, 0, full);
+    return MakeFeedResult(env, true, accepted, full);
 }
 
 napi_value StopNetworkStreamFn(napi_env env, napi_callback_info /*info*/) {
@@ -478,6 +495,10 @@ napi_value ImageProbeFn(napi_env env, napi_callback_info info) {
     std::string json;
     int rc = ImageProbe(GetString(env, argv[0]), &json);
     return MakeResult(env, rc == 0, json);
+}
+
+napi_value CapabilityReportFn(napi_env env, napi_callback_info /*info*/) {
+    return MakeResult(env, true, VideoCapabilityReportJson());
 }
 
 napi_value SetVolumeFn(napi_env env, napi_callback_info info) {
@@ -556,6 +577,7 @@ napi_value Init(napi_env env, napi_value exports) {
         {"transcodeTo", nullptr, TranscodeToFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"transcodeByPath", nullptr, TranscodeByPathFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"hardwareProbe", nullptr, HardwareProbeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"capabilityReport", nullptr, CapabilityReportFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoProbe", nullptr, VideoProbeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoPlay", nullptr, VideoPlayFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"videoStop", nullptr, VideoStopFn, nullptr, nullptr, nullptr, napi_default, nullptr},
