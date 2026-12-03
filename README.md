@@ -373,10 +373,12 @@ LICENSES/       # 第三方许可证全文
   `Surface zero-copy playback is unstable on this device, falling back to bufferMode.`；需要零拷贝的场景请等待后续设备验证。
 - 只支持 **file / fd 输入**；v0.4 起额外支持明文 `http://` 输入（无 TLS，见下一条）。
 - 播放器是**单实例**、**无 seek**（大文件只能从头播）、无后台播放；暂停用 `OH_AudioRenderer_Pause`。
-- HTTP 只开启 `file,tcp,udp,http`，**不引入 TLS/SSL**；`https://` 不支持。网络超时/重试仍是后续工作。
+- HTTP 只开启 `file,tcp,udp,http,rtmp`，**不引入 TLS/SSL**；`https://` 不支持。网络超时/重试仍是后续工作。
 - **HTTP 实时转码已知边界**：部分简单 HTTP 服务（如 `python -m http.server`）在 `avformat_find_stream_info`
   探测阶段会被读到尾部并断开；实测会出现 `av_read_frame=-1094995529`（`AVERROR_INVALIDDATA`）或 EIO。
   移动端对网络流实时转码不稳定，建议**先下载到本地沙盒，再走本地转码**；该错误码已记录为已知边界。
+- **pipe/FIFO 已知边界**：命名 FIFO 在应用沙箱中测试会阻塞，无法稳定建立读写端；正式构建**不启用 `pipe` 协议**，
+  只保留现有 fd 直读。需要流式输入时优先使用自定义 AVIO ring 或本地沙盒文件。
 - 视频渲染支持 `videoPlay(path, surfaceId, bufferMode?, cropMode?)`：默认 **FIT 留黑边**，
   `cropMode=true` 为 **CROP 裁剪铺满**；当前为规避 Surface 卡首帧，NAPI 层强制 `bufferMode=true`。
 - 44.1 kHz 源会重采样到 48 kHz（OHAudio 输出固定），需要位真还原请用 M1 的整文件解码接口。
