@@ -110,3 +110,8 @@ build/fontconfig-*/
 build/libass-*/
 build/unibreak-*/
 build/subs-toolchain/
+
+# Large test media: keep tiny assets, do not track raw recordings
+*.mov
+*.mkv
+harmony/entry/src/main/resources/rawfile/bbb_rabbit_30s.mp4
