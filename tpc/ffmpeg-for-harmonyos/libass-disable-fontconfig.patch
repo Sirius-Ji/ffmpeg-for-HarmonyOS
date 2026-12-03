@@ -1,12 +1,12 @@
 --- a/thirdparty/libass/HPKBUILD
 +++ b/thirdparty/libass/HPKBUILD
-@@ -10,7 +10,7 @@
+@@ -10,4 +10,4 @@
  license=("ISC License")
 -depends=("freetype2" "fribidi" "harfbuzz" "libpng_1_6_59" "zlib" "fontconfig") # fontconfig是测试需要的三方库
 +depends=("freetype2" "fribidi" "harfbuzz" "libpng_1_6_59" "zlib")
  makedepends=()
  source="https://github.com/$pkgname/$pkgname/archive/refs/tags/$pkgver.tar.gz"
-@@ -92,6 +92,7 @@
+@@ -78,7 +78,8 @@
      ../configure "$@" \
          --enable-test \
          --enable-static \

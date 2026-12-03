@@ -120,3 +120,5 @@ harmony/entry/src/main/resources/rawfile/bbb_rabbit_30s.mp4
 tpc-source/
 tpc/ffmpeg-for-harmonyos/files/*.tar.gz
 tpc/ffmpeg-for-harmonyos/files/*.zip
+
+tpc/ffmpeg-for-harmonyos/files/*.sha512

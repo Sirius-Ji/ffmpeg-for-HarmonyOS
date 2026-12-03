@@ -381,11 +381,29 @@ def check_version_code(failures):
         failures.append(f"读取 git tag 失败: {exc}")
         return
     current_tag = latest_tag()
+    try:
+        head = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+            stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        head = ""
     history = []
     for tag in tags:
         # 当前发版 tag 的 versionCode 就是 cur，不应参与“必须更大”比较。
         if tag == current_tag:
             continue
+        # Release 变体 tag（如 v1.0.2-tpc）可以指向同一个提交；它不产生
+        # 新的 versionCode，不能把同版本误判成“发版倒退”。
+        if head:
+            try:
+                tag_commit = subprocess.check_output(
+                    ["git", "rev-parse", f"{tag}^{{}}"], cwd=ROOT, text=True,
+                    stderr=subprocess.DEVNULL).strip()
+                if tag_commit == head:
+                    continue
+            except Exception:
+                pass
+
         try:
             text = subprocess.check_output(
                 ["git", "show", f"{tag}:harmony/AppScope/app.json5"],
