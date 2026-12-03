@@ -386,6 +386,9 @@ napi_value OpenUrlWithCustomIoFn(napi_env env, napi_callback_info info) {
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     const std::string url = argc >= 1 ? GetString(env, argv[0]) : "custom-network-input";
     const std::string dst = argc >= 2 ? GetString(env, argv[1]) : "";
+    if (url.find("://") != std::string::npos) {
+        return ResultError(env, "openUrlWithCustomIo rejects real URLs; feed bytes via feedNetworkData");
+    }
     network_avio::Start(url, dst);
     return MakeResult(env, true, network_avio::StatusJson());
 }

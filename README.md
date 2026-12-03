@@ -1,11 +1,11 @@
 # ffmpeg-for-HarmonyOS
 
-> v0.4.1 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
+> v0.4.2 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
 
-> **v0.4.1 · M5.2 单一源构建**
+> **v0.4.2 · M5.2 单一源构建**
 >
-> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.4.1.har`）和 C++ ZIP SDK
-> （`ffmpeg-ohos-sdk-v0.4.1.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
+> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.4.2.har`）和 C++ ZIP SDK
+> （`ffmpeg-ohos-sdk-v0.4.2.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
 > 全量强清重链，HAR 与 ZIP 均来自同一份 `prebuilt/<abi>` 字节。
 > 视频硬解、零拷贝渲染、文字/图片水印、音视频多格式转码均已真机验证。
 > **API 仍可能变更**，欢迎试用、集成、提 Issue 和 PR。
@@ -69,7 +69,7 @@ HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `exter
 > 任一 SONAME 变更视为**破坏性更新**，需升级 major 版本；升级 FFmpeg
 > n10 或 zlib 主版本时必须重新核对整条 NEEDED 链。
 
-## 🚀 v0.4.1 更新亮点
+## 🚀 v0.4.2 更新亮点
 
 - libass 字幕：SRT / ASS / WebVTT，`subtitlePath/fontsDir` + `fontsdir` + `force_style`。
 - VideoPlan 视频链：trim/crop/color、任意坐标水印、图片旋转、2–6s PiP。
@@ -139,7 +139,7 @@ HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `exter
 | 视频硬解封装 | ✅（编译进） | `h264_oh` / `hevc_oh`，走 `--enable-ohcodec`；需要调用方提供 surface，demo 未接 |
 | 音频硬解（平台解码器） | ✅ M3.0/M3.1 | `OH_AudioCodec` 同步模式：AAC / MP3 / FLAC；L0 能力过滤 + L1/L2 回退 + 熔断/黑名单 |
 | 视频软解 / 视频编码 | ❌ | 未编入；本库是**音频**基座，不碰视频编解码 |
-| 网络协议 / HLS / DASH | ❌ | `--disable-network`，只留 `file` 协议 |
+| 网络协议 | ✅ | `file,tcp,udp,http,rtmp`；HLS/DASH/RTSP/pipe 不支持，无 TLS |
 | 字幕 / 加密 / DRM | ❌ | 未编入 |
 
 **定位**：音频**解码播放基座 + 基础转码能力**——能解、能放、能转（转封装、音频转码），
@@ -364,6 +364,31 @@ LICENSES/       # 第三方许可证全文
 ```
 
 ---
+
+## 9. 网络与安全声明
+
+### 为什么我们不引入 TLS
+
+为了保持基座的轻量与 LGPL 合规（避免引入 Apache-2.0 协议的 OpenSSL），本库刻意不内置 TLS。
+如果需要 HTTPS，请使用 `openUrlWithCustomIo` 配合 ArkTS 层的安全网络模块：由 ArkTS 负责 TLS、
+鉴权、证书校验和重试，再把解密后的字节通过 `feedNetworkData` 喂给 C++ 的环形缓冲。
+
+这不是能力缺失，而是明确的责任边界：TLS 在应用层，FFmpeg 只负责解封装和解码。
+
+### feedNetworkData 契约
+
+- 环形缓冲固定 **4 MB**；
+- `feedNetworkData` 在缓冲满时会**阻塞等待**，不是静默丢弃；
+- 调用方应在独立线程/任务中喂数据，不能阻塞 UI 线程；
+- 空 `Uint8Array` 表示 EOF，只应在最后一块之后发送；
+- `stopNetworkStream` 会唤醒阻塞中的 read，并返回 `AVERROR_EXIT`；
+- stop 后可以重新调用 `openUrlWithCustomIo` 开始新会话；旧 ring 不再复用。
+
+### RTMP 明文警告
+
+`rtmp://` 没有 TLS，推流地址和鉴权 key 在不可信网络中可能被窃听。不要在公共 Wi-Fi、
+不可信代理或不可信 DNS 环境下使用带密钥的 RTMP；需要安全传输时，应使用应用层隧道或
+迁移到 TLS 方案。
 
 ## 8. 已知限制
 

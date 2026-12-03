@@ -18,13 +18,18 @@ extern "C" {
 int PushStream(const std::string &srcPath, const std::string &rtmpUrl, std::string *result) {
     AVFormatContext *in = nullptr, *out = nullptr;
     AVPacket *pkt = nullptr;
+    AVDictionary *outOpts = nullptr;
     int ret = -1;
-    if (avformat_open_input(&in, srcPath.c_str(), nullptr, nullptr) < 0 ||
+    AVDictionary *inOpts = nullptr;
+    av_dict_set(&inOpts, "protocol_whitelist", "file", 0);
+    if (avformat_open_input(&in, srcPath.c_str(), nullptr, &inOpts) < 0 ||
         avformat_find_stream_info(in, nullptr) < 0) {
+        av_dict_free(&inOpts);
         if (result) *result = "{\"error\":\"open source failed\"}";
         PUSH_LOG("open source failed: %s", srcPath.c_str());
         return -1;
     }
+    av_dict_free(&inOpts);
     if (avformat_alloc_output_context2(&out, nullptr, "flv", rtmpUrl.c_str()) < 0) {
         avformat_close_input(&in);
         if (result) *result = "{\"error\":\"alloc flv output failed\"}";
@@ -45,12 +50,15 @@ int PushStream(const std::string &srcPath, const std::string &rtmpUrl, std::stri
         dst->time_base = src->time_base;
         map[i] = dst->index;
     }
-    if (avio_open(&out->pb, rtmpUrl.c_str(), AVIO_FLAG_WRITE) < 0 ||
+    av_dict_set(&outOpts, "protocol_whitelist", "rtmp", 0);
+    if (avio_open2(&out->pb, rtmpUrl.c_str(), AVIO_FLAG_WRITE, nullptr, &outOpts) < 0 ||
         avformat_write_header(out, nullptr) < 0) {
+        av_dict_free(&outOpts);
         if (result) *result = "{\"error\":\"open rtmp failed\"}";
         PUSH_LOG("open rtmp failed: %s", rtmpUrl.c_str());
         goto fail;
     }
+    av_dict_free(&outOpts);
     pkt = av_packet_alloc();
     if (!pkt) { if (result) *result = "{\"error\":\"packet alloc failed\"}"; goto fail; }
     {

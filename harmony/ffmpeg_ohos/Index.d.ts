@@ -1,6 +1,7 @@
 export interface NapiResult {
   ok: boolean;
   data: string;
+  warnings?: string[];
 }
 
 /** Flat JSON options accepted by videoTranscode's 7th argument. */

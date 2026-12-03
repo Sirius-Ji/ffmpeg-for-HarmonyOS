@@ -31,6 +31,9 @@ LIB_NAMES = ["avcodec", "avformat", "avutil", "swresample", "avfilter", "swscale
 LIB_RE = re.compile(r"^lib(%s)\.so\.(\d+)$" % "|".join(LIB_NAMES))
 
 COMPONENTS = {
+    "protocols": "file,tcp,udp,http,rtmp",
+    "network": "1",
+    "tls": "0",
     "decoders": "aac ac3 eac3 alac ape dca flac mp3 mp3float opus pcm_s16le pcm_s24le pcm_s32le wmav2 h264_oh hevc_oh h264 hevc png mjpeg srt subrip ass webvtt prores dnxhd qtrle movtext",
     "encoders": "aac alac flac libmp3lame opus pcm_s16le pcm_s24le h264_oh hevc_oh srt ass webvtt gif",
     "muxers": "mp4 mov ipod mp3 flac wav matroska adts ogg opus mpegts flv srt ass webvtt gif avi",
@@ -76,10 +79,19 @@ def sha256_bytes(data):
 
 def build_info(abi, files):
     lines = [
-        f"ffmpeg-{VERSION}-{abi} 0.4.1",
-        "release_notes: v0.4.1 · RTMP push + custom AVIO ring + no TLS",
+        f"ffmpeg-{VERSION}-{abi} 0.4.2",
+        "release_notes: v0.4.2 · protocol whitelist + audit BUILD-INFO + RTMP/custom AVIO",
         "",
+        "components:",
+        f"protocols: {COMPONENTS['protocols']}",
     ]
+    for kind in ("network", "tls", "decoders", "encoders", "muxers", "demuxers", "bsf", "parsers"):
+        if kind in ("network", "tls"):
+            lines.append(f"CONFIG_{kind.upper()}={COMPONENTS[kind]}")
+        else:
+            lines.append(f"{kind}: {COMPONENTS[kind]}")
+    lines.append(f"notes: {COMPONENTS['notes']}")
+    lines.append("")
     for name, data in sorted(files):
         lines.append(f"{name} {len(data)} {sha256_bytes(data)}")
     return "\n".join(lines) + "\n"

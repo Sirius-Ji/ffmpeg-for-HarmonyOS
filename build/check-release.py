@@ -154,6 +154,15 @@ def check_zip(abi, failures):
         elif tag not in notes[0]:
             failures.append(f"[{abi}] release_notes 未包含当前版本 Tag {tag}: {notes[0][:60]}…")
 
+        # 安全审计字段：协议面必须显式、可复现，且明确无 TLS。
+        for required in ("components:", "protocols: file,tcp,udp,http,rtmp",
+                         "CONFIG_NETWORK=1", "CONFIG_TLS=0"):
+            if required not in info:
+                failures.append(f"[{abi}] BUILD-INFO 缺少安全审计字段: {required}")
+        for forbidden in ("--disable-network", "protocols: file,tcp,udp,http,rtmp,pipe"):
+            if forbidden in info:
+                failures.append(f"[{abi}] BUILD-INFO 含禁止项: {forbidden}")
+
         # 统一格式：逐文件“路径 size sha256”；只抽取 .so 做严格比对。
         recorded = {}
         for line in info.splitlines():
@@ -321,6 +330,19 @@ def check_source_consistency(failures):
             failures.append(f"{bkey} 白名单不一致（build-ffmpeg.sh vs make-release.py）: {sorted(b ^ m)}")
         if req != b:
             failures.append(f"{bkey} 白名单与 check-release.py 不一致: {sorted(req ^ b)}")
+
+    # 网络协议面必须与 BUILD-INFO 审计字段一致；CI 的 source-only 也会覆盖这段。
+    build_text = read_text(os.path.join(ROOT, "build", "build-ffmpeg.sh"))
+    make_text = read_text(os.path.join(ROOT, "build", "make-release.py"))
+    expected_protocols = "--enable-protocol=file,tcp,udp,http,rtmp"
+    if expected_protocols not in build_text:
+        failures.append(f"build-ffmpeg.sh 缺少协议白名单: {expected_protocols}")
+    if '"protocols": "file,tcp,udp,http,rtmp"' not in make_text:
+        failures.append("make-release.py 的 protocols 必须为 file,tcp,udp,http,rtmp")
+    if "--disable-network" in build_text:
+        failures.append("build-ffmpeg.sh 仍含 --disable-network")
+    if "rtmp,pipe" in build_text or "protocols: file,tcp,udp,http,rtmp,pipe" in make_text:
+        failures.append("pipe 协议未验收，不得进入发布白名单")
 
 
 def check_source_files(failures):

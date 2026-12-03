@@ -2,6 +2,7 @@
 export interface NapiResult {
   ok: boolean;
   data: string;
+  warnings?: string[];
 }
 
 export interface TranscodeOptions {

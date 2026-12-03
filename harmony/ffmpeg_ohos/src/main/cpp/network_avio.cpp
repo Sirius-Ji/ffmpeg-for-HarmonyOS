@@ -137,7 +137,10 @@ void OpenThread(std::shared_ptr<Session> s, std::string dst) {
     fmt->pb = avio;
     fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
     const AVInputFormat *hint = av_find_input_format("mp4");
-    const int openRet = avformat_open_input(&fmt, "custom-network-input", hint, nullptr);
+    AVDictionary *openOpts = nullptr;
+    av_dict_set(&openOpts, "protocol_whitelist", "file", 0);
+    const int openRet = avformat_open_input(&fmt, "custom-network-input", hint, &openOpts);
+    av_dict_free(&openOpts);
     char oerr[AV_ERROR_MAX_STRING_SIZE] = {0};
     av_strerror(openRet, oerr, sizeof(oerr));
     OH_LOG_INFO(LOG_APP, "[avio] open ret=%{public}d %{public}s streams=%{public}d", openRet, oerr, fmt ? (int)fmt->nb_streams : -1);

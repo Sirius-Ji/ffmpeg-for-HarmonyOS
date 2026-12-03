@@ -2,6 +2,20 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v0.4.2（2026-12-03）
+
+### Fixed
+
+- `pushStream` 输入只允许 `file`，RTMP 输出只允许 `rtmp`；不引入 TLS。
+- `openUrlWithCustomIo` 拒绝真实 URL，协议白名单强制 `file`，关闭 SSRF 入口。
+- `BUILD-INFO` 恢复 `components:` 审计段，记录 protocols/network/tls 和组件清单。
+
+### Documentation
+
+- NOTICE 补齐 v0.4.2 configure 开关与组件，便于一比一复现产物。
+- README 清理 `--disable-network` 旧描述，补 TLS 架构声明、`feedNetworkData` 契约和 RTMP 明文警告。
+- `NapiResult` 补 `warnings?: string[]`。
+
 ## v0.4.1（2026-12-03）
 
 ### Added

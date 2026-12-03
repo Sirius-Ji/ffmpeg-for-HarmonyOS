@@ -1,6 +1,6 @@
 # NOTICE
 
-ffmpeg-for-HarmonyOS v0.4.1 is distributed under the **GNU Lesser General
+ffmpeg-for-HarmonyOS v0.4.2 is distributed under the **GNU Lesser General
 Public License v2.1 or later (LGPL-2.1-or-later)**.
 
 ## Shipped shared libraries (8)
@@ -31,21 +31,57 @@ NDK C++ runtime matching its own toolchain.
 
 These are linked into `libavfilter.so.12` for `drawtext` and `subtitles`.
 
-## FFmpeg build configuration (excerpt)
+## FFmpeg build configuration (v0.4.2)
 
-```
---enable-avfilter --enable-swscale --enable-libfreetype --enable-libharfbuzz
---enable-libass
---enable-filter=drawtext,scale,overlay,format,crop,trim,setpts,subtitles,ass
---enable-decoder=png,mjpeg,srt,ass,webvtt
---enable-demuxer=image2,srt,ass,webvtt
+以下是生成 v0.4.2 产物的完整组件开关（与 `build/build-ffmpeg.sh` 一致）：
+
+```text
+--enable-network
+--enable-protocol=file,tcp,udp,http,rtmp
 --enable-zlib
+--enable-avformat --enable-avcodec --enable-avutil
+--enable-swresample --enable-avfilter --enable-swscale
+--enable-ohcodec
+
+--enable-filter=drawtext,scale,overlay,format,crop,trim,setpts,
+  hue,colorlevels,colorchannelmixer,colorbalance,colortemperature,
+  atempo,atrim,asetpts,afreqshift,aecho,volume,aformat,aresample,
+  alimiter,rotate,subtitles,ass,palettegen,paletteuse,amix,split
+
+--enable-decoder=h264_oh,hevc_oh,h264,hevc,aac,ac3,eac3,alac,ape,
+  dca,flac,mp3,mp3float,opus,pcm_s16le,pcm_s24le,pcm_s32le,
+  wmav2,png,mjpeg,srt,subrip,ass,webvtt,prores,dnxhd,qtrle,movtext
+
+--enable-encoder=aac,alac,flac,pcm_s16le,pcm_s24le,libmp3lame,opus,
+  h264_oh,hevc_oh,srt,ass,webvtt,gif
+
+--enable-parser=aac,ac3,dca,flac,h264,hevc,mpegaudio,opus,srt,ass,webvtt
+
+--enable-demuxer=mov,matroska,ogg,flac,ape,dsf,wav,mp3,aac,tta,wv,
+  caf,asf,mpegts,flv,image2,srt,ass,webvtt,mxf,avi
+
+--enable-muxer=mp4,mov,ipod,mp3,flac,wav,matroska,adts,ogg,opus,
+  mpegts,flv,srt,ass,webvtt,gif,avi
+
+--enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb
+--enable-libmp3lame
+--enable-libfreetype --enable-libharfbuzz --enable-libass
 --disable-gpl --disable-nonfree --disable-libx264 --disable-libx265
 --disable-asm (arm64), --disable-x86asm (x86_64)
 ```
 
-No GPL, nonfree, x264 or x265 components are enabled. The complete configure
-lines and logs are produced by `build/build-ffmpeg.sh`.
+网络与安全边界：
+
+```text
+protocols: file,tcp,udp,http,rtmp
+CONFIG_NETWORK=1
+CONFIG_TLS=0
+TLS/OpenSSL: NOT linked
+pipe protocol: NOT enabled
+RTSP/HLS/DASH: NOT enabled
+```
+
+`rtmp://` 为明文推流；不包含 `rtmps://`、`https://` 或任何 TLS 库。
 
 ## Source and licenses
 
