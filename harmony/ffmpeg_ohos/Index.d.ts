@@ -44,7 +44,6 @@ export declare class FFmpegOhos {
   static stopNetworkStream(): NapiResult;
   static networkStreamStatus(): NapiResult;
   static pushStream(srcPath: string, rtmpUrl: string): NapiResult;
-  static pipeProbe(srcPath: string): NapiResult;
   static videoStop(): NapiResult;
   static videoProbe(): NapiResult;
   static videoTranscodeStatus(): NapiResult;

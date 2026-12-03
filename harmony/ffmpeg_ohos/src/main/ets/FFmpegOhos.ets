@@ -27,9 +27,6 @@ export class FFmpegOhos {
   static pushStream(srcPath: string, rtmpUrl: string): NapiResult {
     return native.pushStream(srcPath, rtmpUrl) as NapiResult;
   }
-  static pipeProbe(srcPath: string): NapiResult {
-    return native.pipeProbe(srcPath) as NapiResult;
-  }
   static videoStop(): NapiResult { return native.videoStop() as NapiResult; }
   static videoProbe(): NapiResult { return native.videoProbe() as NapiResult; }
   static videoTranscodeStatus(): NapiResult { return native.videoTranscodeStatus() as NapiResult; }

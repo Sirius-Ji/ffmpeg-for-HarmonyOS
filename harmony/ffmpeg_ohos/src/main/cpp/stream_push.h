@@ -5,5 +5,6 @@
 
 int PushStream(const std::string &srcPath, const std::string &rtmpUrl, std::string *result);
 int PipeProbe(const std::string &srcPath, std::string *result);
+int FifoProbe(const std::string &fifoPath, const std::string &srcPath, std::string *result);
 
 #endif

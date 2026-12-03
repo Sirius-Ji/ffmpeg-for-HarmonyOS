@@ -4,6 +4,8 @@
 #include <fstream>
 #include <thread>
 #include <vector>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <hilog/log.h>
@@ -79,6 +81,47 @@ fail:
     if (out) { if (out->pb) avio_closep(&out->pb); avformat_free_context(out); }
     if (in) avformat_close_input(&in);
     return ret;
+}
+
+int FifoProbe(const std::string &fifoPath, const std::string &srcPath, std::string *result) {
+    unlink(fifoPath.c_str());
+    if (mkfifo(fifoPath.c_str(), 0600) != 0) {
+        if (result) *result = "{\"error\":\"mkfifo failed\"}";
+        PUSH_LOG("mkfifo failed path=%s", fifoPath.c_str());
+        return -1;
+    }
+    std::thread writer([fifoPath, srcPath]() {
+        int fd = open(fifoPath.c_str(), O_WRONLY);
+        if (fd < 0) return;
+        std::ifstream f(srcPath, std::ios::binary);
+        std::vector<char> buf(64 * 1024);
+        while (f) {
+            f.read(buf.data(), (std::streamsize)buf.size());
+            const std::streamsize n = f.gcount();
+            ssize_t off = 0;
+            while (off < n) {
+                const ssize_t w = write(fd, buf.data() + off, (size_t)(n - off));
+                if (w <= 0) break;
+                off += w;
+            }
+        }
+        close(fd);
+    });
+    AVFormatContext *fmt = nullptr;
+    int ret = avformat_open_input(&fmt, fifoPath.c_str(), nullptr, nullptr);
+    if (ret >= 0) ret = avformat_find_stream_info(fmt, nullptr);
+    int streams = fmt ? (int)fmt->nb_streams : 0;
+    if (fmt) avformat_close_input(&fmt);
+    writer.join();
+    unlink(fifoPath.c_str());
+    if (ret < 0) {
+        if (result) *result = "{\"error\":\"fifo open failed\"}";
+        PUSH_LOG("fifo open failed ret=%d", ret);
+        return -2;
+    }
+    if (result) *result = "{\"state\":\"done\",\"streams\":" + std::to_string(streams) + "}";
+    PUSH_LOG("fifo ok streams=%d", streams);
+    return 0;
 }
 
 int PipeProbe(const std::string &srcPath, std::string *result) {

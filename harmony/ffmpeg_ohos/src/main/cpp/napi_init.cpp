@@ -380,16 +380,6 @@ napi_value PushStreamFn(napi_env env, napi_callback_info info) {
     return MakeResult(env, rc == 0, json);
 }
 
-napi_value PipeProbeFn(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value argv[1] = {nullptr};
-    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    if (argc < 1) return ResultError(env, "pipeProbe(src): missing args");
-    std::string json;
-    int rc = PipeProbe(GetString(env, argv[0]), &json);
-    return MakeResult(env, rc == 0, json);
-}
-
 napi_value OpenUrlWithCustomIoFn(napi_env env, napi_callback_info info) {
     size_t argc = 2;
     napi_value argv[2] = {nullptr, nullptr};
@@ -566,7 +556,6 @@ napi_value Init(napi_env env, napi_value exports) {
         {"stopNetworkStream", nullptr, StopNetworkStreamFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"networkStreamStatus", nullptr, NetworkStreamStatusFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"pushStream", nullptr, PushStreamFn, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"pipeProbe", nullptr, PipeProbeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setVolume", nullptr, SetVolumeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"decoderSetHardware", nullptr, DecoderSetHardwareFn, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
