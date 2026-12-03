@@ -28,5 +28,8 @@ jobs:
       - name: Source/doc/component consistency
         run: python3 build/check-release.py --source-only
 
+      - name: NAPI and public typings surface
+        run: python3 build/check-api-surface.py
+
       - name: Script syntax check
-        run: python3 -m py_compile build/check-release.py build/make-release.py
+        run: python3 -m py_compile build/check-release.py build/make-release.py build/check-api-surface.py

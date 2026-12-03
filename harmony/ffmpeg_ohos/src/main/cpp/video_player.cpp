@@ -1,4 +1,5 @@
 #include "video_player.h"
+#include "input_policy.h"
 
 #include <atomic>
 #include <chrono>

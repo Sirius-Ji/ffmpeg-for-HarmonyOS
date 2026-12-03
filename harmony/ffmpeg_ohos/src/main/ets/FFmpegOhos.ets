@@ -13,8 +13,8 @@ export class FFmpegOhos {
   static videoPlay(path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean): NapiResult {
     return native.videoPlay(path, surfaceId, bufferMode, cropMode) as NapiResult;
   }
-  static extractSubtitle(srcPath: string, dstPath: string): NapiResult {
-    return native.extractSubtitle(srcPath, dstPath) as NapiResult;
+  static extractSubtitle(srcPath: string, dstPath: string, optionsJson?: string): NapiResult {
+    return native.extractSubtitle(srcPath, dstPath, optionsJson) as NapiResult;
   }
   static openUrlWithCustomIo(dummyUrl: string, dstPath?: string): NapiResult {
     return native.openUrlWithCustomIo(dummyUrl, dstPath) as NapiResult;
@@ -24,6 +24,8 @@ export class FFmpegOhos {
   }
   static stopNetworkStream(): NapiResult { return native.stopNetworkStream() as NapiResult; }
   static networkStreamStatus(): NapiResult { return native.networkStreamStatus() as NapiResult; }
+  static stopPush(): NapiResult { return native.stopPush() as NapiResult; }
+  static pushStatus(): NapiResult { return native.pushStatus() as NapiResult; }
   static pushStream(srcPath: string, rtmpUrl: string): NapiResult {
     return native.pushStream(srcPath, rtmpUrl) as NapiResult;
   }

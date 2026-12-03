@@ -62,12 +62,14 @@ declare const native: {
   videoProbe: () => NapiResult;
   // M4.1：把本地 H.264 mp4 解到 XComponent 的 surface（surfaceId 来自 XComponentController）
   videoPlay: (path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean) => NapiResult;
-  extractSubtitle: (srcPath: string, dstPath: string) => NapiResult;
+  extractSubtitle: (srcPath: string, dstPath: string, optionsJson?: string) => NapiResult;
   openUrlWithCustomIo: (dummyUrl: string, dstPath?: string) => NapiResult;
   feedNetworkData: (data: Uint8Array) => NapiResult;
   stopNetworkStream: () => NapiResult;
   networkStreamStatus: () => NapiResult;
   pushStream: (srcPath: string, rtmpUrl: string) => NapiResult;
+  stopPush: () => NapiResult;
+  pushStatus: () => NapiResult;
   videoStop: () => NapiResult;
   videoTranscodeToMp4: (srcPath: string, dstPath: string, format?: string) => NapiResult;
   videoTranscode: (srcPath: string, dstPath: string, format?: string, resolution?: string, volume?: number, imagePath?: string, optionsJson?: string) => NapiResult;

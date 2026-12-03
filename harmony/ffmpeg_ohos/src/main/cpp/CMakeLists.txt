@@ -64,6 +64,7 @@ add_library(entry SHARED
     video_transcode.cpp
     network_avio.cpp
     stream_push.cpp
+    input_policy.cpp
     extract_media.cpp
     ohcodec_decoder.cpp)
 

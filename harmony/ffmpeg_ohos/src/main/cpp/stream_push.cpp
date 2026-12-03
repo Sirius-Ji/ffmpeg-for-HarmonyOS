@@ -1,6 +1,10 @@
 #include "stream_push.h"
+#include "input_policy.h"
 
 #include <cstdio>
+#include <atomic>
+#include <chrono>
+#include <mutex>
 #include <fstream>
 #include <thread>
 #include <vector>
@@ -15,14 +19,30 @@ extern "C" {
 }
 #define PUSH_LOG(...) OH_LOG_INFO(LOG_APP, "[push] " __VA_ARGS__)
 
+static std::atomic<bool> gStopPush{false};
+static std::atomic<int64_t> gPushBytes{0};
+static std::atomic<int64_t> gPushStartMs{0};
+static std::atomic<int> gPushState{0};
+static std::mutex gPushMu;
+static std::string gPushError;
+static std::thread gPushThread;
+static int64_t NowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 int PushStream(const std::string &srcPath, const std::string &rtmpUrl, std::string *result) {
+    gPushState = 1;
+    gPushStartMs = NowMs();
+    gPushBytes = 0;
+    { std::lock_guard<std::mutex> lock(gPushMu); gPushError.clear(); }
     AVFormatContext *in = nullptr, *out = nullptr;
     AVPacket *pkt = nullptr;
     AVDictionary *outOpts = nullptr;
     int ret = -1;
     AVDictionary *inOpts = nullptr;
     av_dict_set(&inOpts, "protocol_whitelist", "file", 0);
-    if (avformat_open_input(&in, srcPath.c_str(), nullptr, &inOpts) < 0 ||
+    if (OpenInputWithPolicy(&in, srcPath, InputPolicy::PushSource, &inOpts) < 0 ||
         avformat_find_stream_info(in, nullptr) < 0) {
         av_dict_free(&inOpts);
         if (result) *result = "{\"error\":\"open source failed\"}";
@@ -64,6 +84,7 @@ int PushStream(const std::string &srcPath, const std::string &rtmpUrl, std::stri
     {
         int packets = 0;
         while (av_read_frame(in, pkt) >= 0) {
+            if (gStopPush.load()) break;
             if (pkt->stream_index >= 0 && pkt->stream_index < 64 && map[pkt->stream_index] >= 0) {
                 AVStream *src = in->streams[pkt->stream_index];
                 AVStream *dst = out->streams[map[pkt->stream_index]];
@@ -76,6 +97,7 @@ int PushStream(const std::string &srcPath, const std::string &rtmpUrl, std::stri
                     goto fail;
                 }
                 packets++;
+                gPushBytes.fetch_add(pkt->size);
             }
             av_packet_unref(pkt);
         }
@@ -88,7 +110,45 @@ fail:
     if (pkt) av_packet_free(&pkt);
     if (out) { if (out->pb) avio_closep(&out->pb); avformat_free_context(out); }
     if (in) avformat_close_input(&in);
+    gPushState = gStopPush.load() ? 4 : (ret == 0 ? 2 : 3);
+    if (ret != 0 && !gStopPush.load()) {
+        std::lock_guard<std::mutex> lock(gPushMu);
+        if (gPushError.empty()) gPushError = "push failed";
+    }
     return ret;
+}
+
+int StartPush(const std::string &srcPath, const std::string &rtmpUrl, std::string *result) {
+    StopPush();
+    gStopPush = false;
+    gPushState = 1;
+    gPushBytes = 0;
+    gPushStartMs = NowMs();
+    { std::lock_guard<std::mutex> lock(gPushMu); gPushError.clear(); }
+    gPushThread = std::thread([srcPath, rtmpUrl]() {
+        std::string ignored;
+        PushStream(srcPath, rtmpUrl, &ignored);
+    });
+    if (result) *result = "{\"state\":\"started\"}";
+    return 0;
+}
+
+int StopPush() {
+    gStopPush = true;
+    if (gPushThread.joinable()) gPushThread.join();
+    gPushState = 4;
+    return 0;
+}
+
+std::string PushStatusJson() {
+    int state = gPushState.load();
+    const char *name = state == 1 ? "running" : state == 2 ? "done" : state == 3 ? "failed" : state == 4 ? "stopped" : "idle";
+    std::string err;
+    { std::lock_guard<std::mutex> lock(gPushMu); err = gPushError; }
+    for (char &c : err) { if (c == '"' || c == '\\') c = ' '; if (c == '\n' || c == '\r') c = ' '; }
+    int64_t elapsed = gPushStartMs.load() > 0 ? NowMs() - gPushStartMs.load() : 0;
+    return std::string("{\"state\":\"") + name + "\",\"bytesSent\":" + std::to_string(gPushBytes.load()) +
+           ",\"durationMs\":" + std::to_string(elapsed) + ",\"error\":\"" + err + "\"}";
 }
 
 int FifoProbe(const std::string &fifoPath, const std::string &srcPath, std::string *result) {

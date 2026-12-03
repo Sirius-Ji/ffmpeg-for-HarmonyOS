@@ -1,4 +1,5 @@
 #include "video_transcode.h"
+#include "input_policy.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1612,7 +1613,8 @@ std::string VideoTranscodeWarningsJson(const std::string &optionsJson) {
     return BuildWarningsJson(optionsJson);
 }
 
-int ExtractSubtitle(const std::string &srcPath, const std::string &dstPath, std::string *result) {
+int ExtractSubtitle(const std::string &srcPath, const std::string &dstPath,
+                    const std::string &optionsJson, std::string *result) {
     AVFormatContext *in = nullptr, *out = nullptr;
     AVPacket *pkt = nullptr;
     int ret = -1;
@@ -1626,18 +1628,26 @@ int ExtractSubtitle(const std::string &srcPath, const std::string &dstPath, std:
         if (in) avformat_close_input(&in);
         return ret;
     };
-    if (avformat_open_input(&in, srcPath.c_str(), nullptr, nullptr) != 0 ||
+    if (OpenInputWithPolicy(&in, srcPath, srcPath.find("://") != std::string::npos ? InputPolicy::NetworkPlay : InputPolicy::LocalFile, nullptr) != 0 ||
         avformat_find_stream_info(in, nullptr) < 0) {
         ret = -2;
         return finish("{\"error\":\"open input failed\"}");
     }
-    int sidx = av_find_best_stream(in, AVMEDIA_TYPE_SUBTITLE, -1, -1, nullptr, 0);
+    int trackIndex = -1;
+    std::string fmtOption;
+    if (!optionsJson.empty()) {
+        trackIndex = (int)JsonNum(optionsJson, "trackIndex", -1);
+        fmtOption = JsonStr(optionsJson, "format", "");
+    }
+    int sidx = trackIndex >= 0 && trackIndex < (int)in->nb_streams
+        ? trackIndex : av_find_best_stream(in, AVMEDIA_TYPE_SUBTITLE, -1, -1, nullptr, 0);
     if (sidx < 0) {
         ret = -3;
         return finish("{\"error\":\"no subtitle stream\"}");
     }
     const char *fmt = nullptr;
-    if (dstPath.size() >= 4 && dstPath.substr(dstPath.size() - 4) == ".ass") fmt = "ass";
+    if (fmtOption == "ass" || fmtOption == "srt") fmt = fmtOption == "ass" ? "ass" : "srt";
+    else if (dstPath.size() >= 4 && dstPath.substr(dstPath.size() - 4) == ".ass") fmt = "ass";
     else if (dstPath.size() >= 4 && dstPath.substr(dstPath.size() - 4) == ".srt") fmt = "srt";
     if (!fmt) {
         ret = -4;

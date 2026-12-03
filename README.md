@@ -1,11 +1,11 @@
 # ffmpeg-for-HarmonyOS
 
-> v0.4.2 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
+> v1.0.0 保留 x86_64 编译产物与符号校验；当前版本未包含 x86_64 模拟器运行验收证据，待后续环境具备时补测。
 
-> **v0.4.2 · M5.2 单一源构建**
+> **v1.0.0 · M5.2 单一源构建**
 >
-> 同时提供 ArkTS HAR（`ffmpeg_ohos-v0.4.2.har`）和 C++ ZIP SDK
-> （`ffmpeg-ohos-sdk-v0.4.2.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
+> 同时提供 ArkTS HAR（`ffmpeg_ohos-v1.0.0.har`）和 C++ ZIP SDK
+> （`ffmpeg-ohos-sdk-v1.0.0.zip`，含 include/lib/CMake/BUILD-INFO/LICENSES）。
 > 全量强清重链，HAR 与 ZIP 均来自同一份 `prebuilt/<abi>` 字节。
 > 视频硬解、零拷贝渲染、文字/图片水印、音视频多格式转码均已真机验证。
 > **API 仍可能变更**，欢迎试用、集成、提 Issue 和 PR。
@@ -69,7 +69,7 @@ HAR 自带 `libentry.so` 与 FFmpeg 动态库，无需在 entry 再配置 `exter
 > 任一 SONAME 变更视为**破坏性更新**，需升级 major 版本；升级 FFmpeg
 > n10 或 zlib 主版本时必须重新核对整条 NEEDED 链。
 
-## 🚀 v0.4.2 更新亮点
+## 🚀 v1.0.0 更新亮点
 
 - libass 字幕：SRT / ASS / WebVTT，`subtitlePath/fontsDir` + `fontsdir` + `force_style`。
 - VideoPlan 视频链：trim/crop/color、任意坐标水印、图片旋转、2–6s PiP。
@@ -404,6 +404,10 @@ LICENSES/       # 第三方许可证全文
   移动端对网络流实时转码不稳定，建议**先下载到本地沙盒，再走本地转码**；该错误码已记录为已知边界。
 - **pipe/FIFO 已知边界**：命名 FIFO 在应用沙箱中测试会阻塞，无法稳定建立读写端；正式构建**不启用 `pipe` 协议**，
   只保留现有 fd 直读。需要流式输入时优先使用自定义 AVIO ring 或本地沙盒文件。
+- **x86_64 运行验收边界**：受限于当前开发环境，x86_64 架构产物仅保证 CI 编译通过和符号完整；
+  当前版本仅提供 arm64-v8a 的真机运行验收证据。建议使用 x86_64 模拟器的开发者先运行 probe 接口进行兼容性自检。
+- **feedNetworkData 返回契约**：返回 `data` 为 `{"accepted":N,"full":bool}`；ring 满时调用会阻塞等待，
+  `full=true` 表示本次喂入曾触发满缓冲；stop 后旧 ring 不复用，重新 open 才能开始新会话。
 - 视频渲染支持 `videoPlay(path, surfaceId, bufferMode?, cropMode?)`：默认 **FIT 留黑边**，
   `cropMode=true` 为 **CROP 裁剪铺满**；当前为规避 Surface 卡首帧，NAPI 层强制 `bufferMode=true`。
 - 44.1 kHz 源会重采样到 48 kHz（OHAudio 输出固定），需要位真还原请用 M1 的整文件解码接口。

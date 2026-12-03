@@ -79,8 +79,8 @@ def sha256_bytes(data):
 
 def build_info(abi, files):
     lines = [
-        f"ffmpeg-{VERSION}-{abi} 0.4.2",
-        "release_notes: v0.4.2 · protocol whitelist + audit BUILD-INFO + RTMP/custom AVIO",
+        f"ffmpeg-{VERSION}-{abi} 1.0.0",
+        "release_notes: v1.0.0 · input policy + push lifecycle + subtitle options + x86 static-only",
         "",
         "components:",
         f"protocols: {COMPONENTS['protocols']}",

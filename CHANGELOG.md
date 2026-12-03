@@ -2,6 +2,21 @@
 
 所有值得注意的变更都记在这里。版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## v1.0.0（2026-12-03）
+
+### Added
+
+- 统一 `OpenInputWithPolicy`：file / http,tcp / rtmp / custom 白名单入口。
+- `stopPush()`、`pushStatus()`：推流后台线程、停止标志、bytesSent/durationMs/error。
+- `extractSubtitle(..., options?)`：trackIndex 与 srt/ass 格式。
+- `feedNetworkData` 返回 `{accepted, full}` 背压信息。
+- `--disable-tls` 明确记录为刻意设计，不引入 Apache-2.0 OpenSSL。
+
+### Known limitation
+
+受限于当前开发环境，x86_64 架构产物仅保证 CI 编译通过和符号完整；当前版本仅提供 arm64-v8a 的真机运行验收证据。
+建议使用 x86_64 模拟器的开发者先运行 probe 接口进行兼容性自检。
+
 ## v0.4.2（2026-12-03）
 
 ### Fixed

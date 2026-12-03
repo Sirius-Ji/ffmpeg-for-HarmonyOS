@@ -1,6 +1,6 @@
 # NOTICE
 
-ffmpeg-for-HarmonyOS v0.4.2 is distributed under the **GNU Lesser General
+ffmpeg-for-HarmonyOS v1.0.0 is distributed under the **GNU Lesser General
 Public License v2.1 or later (LGPL-2.1-or-later)**.
 
 ## Shipped shared libraries (8)
@@ -31,13 +31,14 @@ NDK C++ runtime matching its own toolchain.
 
 These are linked into `libavfilter.so.12` for `drawtext` and `subtitles`.
 
-## FFmpeg build configuration (v0.4.2)
+## FFmpeg build configuration (v1.0.0)
 
-以下是生成 v0.4.2 产物的完整组件开关（与 `build/build-ffmpeg.sh` 一致）：
+以下是生成 v1.0.0 产物的完整组件开关（与 `build/build-ffmpeg.sh` 一致）：
 
 ```text
 --enable-network
 --enable-protocol=file,tcp,udp,http,rtmp
+--disable-tls
 --enable-zlib
 --enable-avformat --enable-avcodec --enable-avutil
 --enable-swresample --enable-avfilter --enable-swscale

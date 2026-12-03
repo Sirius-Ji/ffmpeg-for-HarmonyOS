@@ -376,8 +376,17 @@ napi_value PushStreamFn(napi_env env, napi_callback_info info) {
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 2) return ResultError(env, "pushStream(src, rtmpUrl): missing args");
     std::string json;
-    int rc = PushStream(GetString(env, argv[0]), GetString(env, argv[1]), &json);
+    int rc = StartPush(GetString(env, argv[0]), GetString(env, argv[1]), &json);
     return MakeResult(env, rc == 0, json);
+}
+
+napi_value StopPushFn(napi_env env, napi_callback_info /*info*/) {
+    StopPush();
+    return MakeResult(env, true, PushStatusJson());
+}
+
+napi_value PushStatusFn(napi_env env, napi_callback_info /*info*/) {
+    return MakeResult(env, true, PushStatusJson());
 }
 
 napi_value OpenUrlWithCustomIoFn(napi_env env, napi_callback_info info) {
@@ -421,12 +430,14 @@ napi_value NetworkStreamStatusFn(napi_env env, napi_callback_info /*info*/) {
     return MakeResult(env, true, network_avio::StatusJson());
 }
 
-napi_value ExtractSubtitleFn(napi_env env, napi_callback_info info) {    size_t argc = 2;
-    napi_value argv[2] = {nullptr, nullptr};
+napi_value ExtractSubtitleFn(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value argv[3] = {nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    if (argc < 2) return ResultError(env, "extractSubtitle(src,dst): missing args");
+    if (argc < 2) return ResultError(env, "extractSubtitle(src,dst[,options]): missing args");
     std::string json;
-    int rc = ExtractSubtitle(GetString(env, argv[0]), GetString(env, argv[1]), &json);
+    const std::string opts = argc >= 3 ? GetString(env, argv[2]) : "";
+    int rc = ExtractSubtitle(GetString(env, argv[0]), GetString(env, argv[1]), opts, &json);
     return MakeResult(env, rc == 0, json);
 }
 
@@ -559,6 +570,8 @@ napi_value Init(napi_env env, napi_value exports) {
         {"stopNetworkStream", nullptr, StopNetworkStreamFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"networkStreamStatus", nullptr, NetworkStreamStatusFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"pushStream", nullptr, PushStreamFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"stopPush", nullptr, StopPushFn, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"pushStatus", nullptr, PushStatusFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setVolume", nullptr, SetVolumeFn, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"decoderSetHardware", nullptr, DecoderSetHardwareFn, nullptr, nullptr, nullptr, napi_default, nullptr},
     };

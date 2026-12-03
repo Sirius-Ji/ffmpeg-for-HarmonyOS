@@ -39,12 +39,14 @@ export declare class FFmpegOhos {
   static videoTranscode(srcPath: string, dstPath: string, format?: string,
     resolution?: string, volume?: number, imagePath?: string, optionsJson?: string): NapiResult;
   static videoPlay(path: string, surfaceId: string, bufferMode?: boolean, cropMode?: boolean): NapiResult;
-  static extractSubtitle(srcPath: string, dstPath: string): NapiResult;
+  static extractSubtitle(srcPath: string, dstPath: string, optionsJson?: string): NapiResult;
   static openUrlWithCustomIo(dummyUrl: string, dstPath?: string): NapiResult;
   static feedNetworkData(data: Uint8Array): NapiResult;
   static stopNetworkStream(): NapiResult;
   static networkStreamStatus(): NapiResult;
   static pushStream(srcPath: string, rtmpUrl: string): NapiResult;
+  static stopPush(): NapiResult;
+  static pushStatus(): NapiResult;
   static videoStop(): NapiResult;
   static videoProbe(): NapiResult;
   static videoTranscodeStatus(): NapiResult;
