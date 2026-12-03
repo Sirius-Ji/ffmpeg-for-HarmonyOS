@@ -29,7 +29,7 @@ depends=(
 )
 makedepends=("cmake")
 
-source="__REPLACE_WITH_V1.0.2_TPC_SOURCE_URL__"
+source="https://github.com/Sirius-Ji/ffmpeg-for-HarmonyOS/releases/download/v1.0.2-tpc/ffmpeg-for-HarmonyOS-1.0.2-src.tar.gz"
 autounpack=true
 downloadpackage=true
 buildtools="configure"
