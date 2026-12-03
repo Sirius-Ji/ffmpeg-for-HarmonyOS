@@ -1,0 +1,99 @@
+# Copyright (c) 2026 ffmpeg-for-HarmonyOS
+# TPC HPKBUILD for ffmpeg-for-harmonyos
+# The source archive intentionally contains only this project and FFmpeg n9.0;
+# freetype/harfbuzz/lame/libass/etc. are supplied by Lycium depends.
+
+pkgname=ffmpeg-for-harmonyos
+pkgver=1.0.2
+pkgrel=1
+pkgdesc="FFmpeg n9.0 based audio/video foundation for OpenHarmony/HarmonyOS"
+url="https://gitcode.com/<owner>/ffmpeg-for-HarmonyOS"
+archs=("arm64-v8a" "x86_64")
+license=("LGPL-2.1-or-later")
+
+# Names verified against tpc_c_cplusplus/thirdparty:
+# freetype2, harfbuzz, lame, libass, fribidi, libunibreak, libexpat, zlib,
+# libpng_1_6_59.
+# fontconfig is intentionally not a dependency: the local libass build is
+# expected to use --disable-fontconfig and fonts are supplied via fontsDir.
+depends=(
+  "freetype2"
+  "harfbuzz"
+  "lame"
+  "libass"
+  "fribidi"
+  "libunibreak"
+  "libexpat"
+  "zlib"
+  "libpng_1_6_59"
+)
+makedepends=()
+
+source="https://<your-download-host>/ffmpeg-for-HarmonyOS-${pkgver}-src.tar.gz"
+autounpack=true
+downloadpackage=true
+buildtools="configure"
+
+builddir=ffmpeg-for-HarmonyOS-${pkgver}
+packagename=ffmpeg-for-HarmonyOS-${pkgver}-src.tar.gz
+
+source envset.sh
+
+prepare() {
+    if [ "${ARCH}" == "arm64-v8a" ]; then
+        setarm64ENV
+    elif [ "${ARCH}" == "x86_64" ]; then
+        setx86_64ENV
+    else
+        echo "${ARCH} not support"
+        return -1
+    fi
+
+    test -f "ffmpeg-close-bframes.patch" || {
+        echo "missing ffmpeg-close-bframes.patch"
+        return -1
+    }
+}
+
+build() {
+    cd "${builddir}"
+
+    # tpc-build.sh accepts the TPC sysroot and pkg-config path, injects
+    # TPC_EXTRA_CFLAGS/TPC_EXTRA_LDFLAGS into build-ffmpeg.sh, builds FFmpeg,
+    # then builds probe_test.
+    bash "build/tpc-build.sh" \
+        "${ARCH}" \
+        "${OHOS_SDK}/native/sysroot" \
+        "${pkgconfigpath}"
+}
+
+package() {
+    cd "${builddir}"
+
+    local prefix="${LYCIUM_ROOT}/usr/${pkgname}/${ARCH}"
+    install -d "${prefix}/include"
+    install -d "${prefix}/lib"
+    install -d "${prefix}/lib/cmake"
+    install -d "${prefix}/share/licenses/${pkgname}"
+
+    cp -a "prebuilt/${ARCH}/include/." "${prefix}/include/"
+
+    find "prebuilt/${ARCH}/lib" -maxdepth 1 -type f \
+        \( -name '*.so' -o -name '*.so.*' \) \
+        -exec cp -a {} "${prefix}/lib/" \;
+
+    if [ -d "prebuilt/${ARCH}/lib/cmake" ]; then
+        cp -a "prebuilt/${ARCH}/lib/cmake/." "${prefix}/lib/cmake/"
+    fi
+
+    cp -a LICENSES/. "${prefix}/share/licenses/${pkgname}/"
+    cp -a NOTICE.md "${prefix}/share/licenses/${pkgname}/"
+}
+
+check() {
+    echo "The probe test must run on an OpenHarmony device."
+}
+
+cleanbuild() {
+    rm -rf "${PWD}/${builddir}"
+}

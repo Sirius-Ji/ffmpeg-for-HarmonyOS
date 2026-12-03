@@ -115,3 +115,8 @@ build/subs-toolchain/
 *.mov
 *.mkv
 harmony/entry/src/main/resources/rawfile/bbb_rabbit_30s.mp4
+
+# TPC staging and Release attachments (tar.gz is uploaded to Release, not tracked)
+tpc-source/
+tpc/ffmpeg-for-harmonyos/files/*.tar.gz
+tpc/ffmpeg-for-harmonyos/files/*.zip

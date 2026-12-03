@@ -39,6 +39,11 @@ if [ -f "$FF_BFRAME_PATCH" ]; then
   fi
 fi
 JOBS=${JOBS:-$(nproc)}
+# Optional TPC/Lycium adapter flags. Empty in the normal in-repo build.
+TPC_EXTRA_CFLAGS=${TPC_EXTRA_CFLAGS:-}
+TPC_EXTRA_LDFLAGS=${TPC_EXTRA_LDFLAGS:-}
+TPC_PKG_CONFIG_PATH=${TPC_PKG_CONFIG_PATH:-}
+TPC_PKG_CONFIG_BIN=${TPC_PKG_CONFIG_BIN:-}
 LLVM="$NDK/llvm/bin"
 SYSROOT="$NDK/sysroot"
 
@@ -91,7 +96,7 @@ build_one() {
   [ "$arch" = "x86_64" ] && extra="--disable-x86asm"
 
   log "configure $abi"
-  export PKG_CONFIG_PATH="$OUT/$abi/lib/pkgconfig"
+  export PKG_CONFIG_PATH="${TPC_PKG_CONFIG_PATH:+$TPC_PKG_CONFIG_PATH:}$OUT/$abi/lib/pkgconfig"
   export FT_PREFIX="$OUT/$abi"
   export HB_PREFIX="$OUT/$abi"
   export SUBS_PREFIX="$OUT/$abi/subs"
@@ -101,7 +106,7 @@ build_one() {
     --enable-cross-compile \
     --cc="$tdir/cc" \
     --cxx="$tdir/cxx" \
-    --pkg-config="$ROOT/build/pkg-config-subs" \
+    --pkg-config="${TPC_PKG_CONFIG_BIN:-$ROOT/build/pkg-config-subs}" \
     --ld="$tdir/cc" \
     --ar="$tdir/ar" \
     --ranlib="$tdir/ranlib" \
@@ -109,8 +114,8 @@ build_one() {
     --strip="$tdir/strip" \
     --host-cc="${HOSTCC:-$tdir/cc}" \
     $SYSFLAG \
-    --extra-cflags="-D__MUSL__ -I$OUT/$abi/include -I$OUT/$abi/include/freetype2 -I$OUT/$abi/include/harfbuzz -I$OUT/$abi/subs/include -ffile-prefix-map=$ROOT=/build" \
-    --extra-ldflags="-Wl,-z,max-page-size=16384 -L$OUT/$abi/lib -L$OUT/$abi/subs/lib" \
+    --extra-cflags="-D__MUSL__ -I$OUT/$abi/include -I$OUT/$abi/include/freetype2 -I$OUT/$abi/include/harfbuzz -I$OUT/$abi/subs/include -ffile-prefix-map=$ROOT=/build ${TPC_EXTRA_CFLAGS}" \
+    --extra-ldflags="-Wl,-z,max-page-size=16384 -L$OUT/$abi/lib -L$OUT/$abi/subs/lib ${TPC_EXTRA_LDFLAGS}" \
     --prefix="$OUT/$abi" \
     --enable-shared --disable-static \
     --disable-programs --disable-doc --disable-avdevice \
@@ -134,7 +139,7 @@ build_one() {
       log "configure FAILED ($abi)"; tail -40 "$LOGS/configure-$abi.log"; return 1; }
 
   log "make $abi (-j$JOBS)"
-  make -j"$JOBS" FF_WHOLE_LIBS="$OUT/$abi/lib/libharfbuzz.a $OUT/$abi/lib/libfreetype.a" > "$LOGS/build-$abi.log" 2>&1 || {
+  make -j"$JOBS" FF_WHOLE_LIBS="${TPC_WHOLE_LIBS:-$OUT/$abi/lib/libharfbuzz.a $OUT/$abi/lib/libfreetype.a}" > "$LOGS/build-$abi.log" 2>&1 || {
     log "make FAILED ($abi)"; tail -40 "$LOGS/build-$abi.log"; return 1; }
 
   log "install $abi -> $OUT/$abi"

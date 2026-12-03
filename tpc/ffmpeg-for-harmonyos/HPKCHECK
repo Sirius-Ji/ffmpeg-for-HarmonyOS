@@ -1,0 +1,27 @@
+# Copyright (c) 2026 ffmpeg-for-HarmonyOS
+source HPKBUILD > /dev/null 2>&1
+
+logfile="${LYCIUM_THIRDPARTY_ROOT}/${pkgname}/${pkgname}_${ARCH}_${OHOS_SDK_VER}_test.log"
+
+openharmonycheck() {
+    local probe="${builddir}/build/${ARCH}/probe_test.bin"
+    if [ ! -x "${probe}" ]; then
+        echo "probe_test.bin not found: ${probe}" > "${logfile}"
+        return 1
+    fi
+
+    "${probe}" > "${logfile}" 2>&1
+    local ret=$?
+    if [ "${ret}" -ne 0 ]; then
+        echo "probe_test failed with ${ret}" >> "${logfile}"
+        return "${ret}"
+    fi
+
+    grep -q '"encoders"' "${logfile}" || {
+        echo "capabilityReport output missing encoders" >> "${logfile}"
+        return 1
+    }
+
+    echo "HPKCHECK: PASS"
+    return 0
+}

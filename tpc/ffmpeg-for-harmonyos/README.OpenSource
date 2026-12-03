@@ -1,0 +1,101 @@
+[
+  {
+    "Name": "FFmpeg",
+    "License": "LGPL-2.1-or-later",
+    "License File": "LICENSES/FFmpeg-LGPL-2.1.txt",
+    "Version Number": "n9.0",
+    "Owner": "sirius",
+    "Upstream URL": "https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz",
+    "Description": "Multimedia framework used as the codec, container and filter foundation."
+  },
+  {
+    "Name": "FreeType",
+    "License": "FTL",
+    "License File": "LICENSES/FreeType-FTL.txt",
+    "Version Number": "2.13.2",
+    "Owner": "sirius",
+    "Upstream URL": "https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.xz",
+    "Description": "Font rendering engine."
+  },
+  {
+    "Name": "HarfBuzz",
+    "License": "MIT",
+    "License File": "LICENSES/HarfBuzz-MIT.txt",
+    "Version Number": "8.3.0",
+    "Owner": "sirius",
+    "Upstream URL": "https://github.com/harfbuzz/harfbuzz/releases/download/8.3.0/harfbuzz-8.3.0.tar.xz",
+    "Description": "Text shaping engine."
+  },
+  {
+    "Name": "libass",
+    "License": "ISC",
+    "License File": "LICENSES/libass-ISC.txt",
+    "Version Number": "0.17.3",
+    "Owner": "sirius",
+    "Upstream URL": "https://github.com/libass/libass/releases/download/0.17.3/libass-0.17.3.tar.xz",
+    "Description": "ASS/SSA subtitle renderer."
+  },
+  {
+    "Name": "FriBidi",
+    "License": "LGPL-2.1-or-later",
+    "License File": "LICENSES/FriBidi-LGPL-2.1.txt",
+    "Version Number": "1.0.16",
+    "Owner": "sirius",
+    "Upstream URL": "https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz",
+    "Description": "Bidirectional text support."
+  },
+  {
+    "Name": "fontconfig",
+    "License": "MIT-style",
+    "License File": "LICENSES/fontconfig-MIT.txt",
+    "Version Number": "2.14.2",
+    "Owner": "sirius",
+    "Upstream URL": "https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.14.2.tar.xz",
+    "Description": "Font matching and configuration. Not linked in the TPC build: libass is built with --disable-fontconfig and fonts are supplied via fontsDir."
+  },
+  {
+    "Name": "libexpat",
+    "License": "MIT",
+    "License File": "LICENSES/expat-MIT.txt",
+    "Version Number": "2.7.1",
+    "Owner": "sirius",
+    "Upstream URL": "https://github.com/libexpat/libexpat/releases/download/R_2_7_1/expat-2.7.1.tar.xz",
+    "Description": "XML parser used by fontconfig."
+  },
+  {
+    "Name": "libunibreak",
+    "License": "zlib-style",
+    "License File": "LICENSES/libunibreak-zlib.txt",
+    "Version Number": "6.1",
+    "Owner": "sirius",
+    "Upstream URL": "https://github.com/adah1972/libunibreak/releases/download/libunibreak_6_1/libunibreak-6.1.tar.gz",
+    "Description": "Unicode line and word break support."
+  },
+  {
+    "Name": "zlib",
+    "License": "zlib",
+    "License File": "LICENSES/libunibreak-zlib.txt",
+    "Version Number": "1.3.1",
+    "Owner": "sirius",
+    "Upstream URL": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+    "Description": "Compression library."
+  },
+  {
+    "Name": "LAME",
+    "License": "LGPL-2.1-or-later",
+    "License File": "LICENSES/FFmpeg-LGPL-2.1.txt",
+    "Version Number": "3.100",
+    "Owner": "sirius",
+    "Upstream URL": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
+    "Description": "MP3 encoder."
+  },
+  {
+    "Name": "libpng",
+    "License": "libpng",
+    "License File": "LICENSES/libass-ISC.txt",
+    "Version Number": "1.6.59",
+    "Owner": "sirius",
+    "Upstream URL": "https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz",
+    "Description": "PNG image support used by the TPC libass package."
+  }
+]
