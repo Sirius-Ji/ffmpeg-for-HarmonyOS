@@ -389,6 +389,9 @@ def check_version_code(failures):
         head = ""
     history = []
     for tag in tags:
+        # TPC/release variant tags do not create a new versionCode.
+        if tag.endswith("-tpc"):
+            continue
         # 当前发版 tag 的 versionCode 就是 cur，不应参与“必须更大”比较。
         if tag == current_tag:
             continue
@@ -412,7 +415,22 @@ def check_version_code(failures):
             continue
         m = re.search(r'"versionCode"\s*:\s*(\d+)', text)
         if m:
-            history.append((tag, int(m.group(1))))
+            old = int(m.group(1))
+            # 文档/配置补丁允许保持同一个 versionCode，但仅限
+            # app.json5 自该 tag 以来确实没有变化的情况；否则仍判倒退。
+            if old == cur:
+                try:
+                    same_app = subprocess.call(
+                        ["git", "diff", "--quiet", f"{tag}..HEAD", "--",
+                         "harmony/AppScope/app.json5"],
+                        cwd=ROOT, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL) == 0
+                except Exception:
+                    same_app = False
+                if same_app:
+                    continue
+            history.append((tag, old))
+
     if history:
         tag, old = max(history, key=lambda x: x[1])
         if cur <= old:
