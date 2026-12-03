@@ -1030,6 +1030,16 @@ void SetStatus(int state, const std::string &json) {
 void ScaleToNv12(const AVFrame *src, AVFrame *dst) {
     const int sw = src->width, sh = src->height;
     const int dw = dst->width, dh = dst->height;
+    if (src->format != AV_PIX_FMT_YUV420P && src->format != AV_PIX_FMT_YUVJ420P) {
+        SwsContext *sws = sws_getContext(sw, sh, (AVPixelFormat)src->format,
+                                         dw, dh, AV_PIX_FMT_NV12,
+                                         SWS_BILINEAR, nullptr, nullptr, nullptr);
+        if (sws) {
+            sws_scale(sws, src->data, src->linesize, 0, sh, dst->data, dst->linesize);
+            sws_freeContext(sws);
+        }
+        return;
+    }
     const int ys = dst->linesize[0], us = dst->linesize[1];
     uint8_t *dy = dst->data[0];
     uint8_t *duv = dst->data[1];
